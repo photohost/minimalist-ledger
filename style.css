@@ -76,3 +76,20 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto}.toast{bottom:max(16px,env(s
 @keyframes chat-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
 @media(prefers-reduced-motion:reduce){.chat-bubble.typing i{animation:none;opacity:.6}}
 .ai-review #aiAsk{margin-top:4px}.ai-note{margin:8px 0 10px}
+
+/* 分析頁：節奏、儲蓄、極簡指標與冷靜清單 */
+.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.plan-card{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#ffffff8c;min-width:0}
+.plan-card span{font-size:.8125rem;color:var(--muted)}
+.plan-card strong{font-size:1.35rem;line-height:1.35;overflow-wrap:anywhere}
+.plan-card small{font-size:.75rem;color:var(--muted);line-height:1.5}
+.plan-card.negative strong{color:var(--red)}
+.plan-actions{margin-top:10px}.plan-actions button{min-height:44px}
+.wish-list{list-style:none;margin:0 0 12px;padding:0}
+.wish-list li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.wish-list li div{display:flex;flex-direction:column;min-width:0}.wish-list small{color:var(--muted)}
+.wish-list li.decided{opacity:.65}
+.wish-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.wish-actions button{padding:6px 10px;font-size:.8125rem}
+.want-toggle{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.875rem}
+.want-toggle input{width:auto;min-height:0}
+#allocationSummary{margin:12px 0 6px}

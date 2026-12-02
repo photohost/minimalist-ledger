@@ -13,7 +13,7 @@
   for(const x of day.other)rows.push({name:'其他·'+x.category,amount:x.actual??0});
   return rows.filter(x=>x.amount>0);
  }
- function buildSummary(c,key,today){
+ function buildSummary(c,key,today,state){
   const dates=L.dates(key),a=I.analyze(c,key),s=a.stats,b=D.budgetStatus(c,key,s);
   const elapsed=dates.filter(d=>d<=today);
   const rows=elapsed.map(date=>{const entries=dayEntries(c,date),spent=round(entries.reduce((n,x)=>n+x.amount,0));
@@ -25,7 +25,7 @@
   const over=rows.filter(r=>(dayLimit!==null&&r.spent>Math.max(0,dayLimit)+0.000001)||(mealLimit!==null&&r.meals>mealLimit+0.000001))
    .sort((x,y)=>y.spent-x.spent).slice(0,5).map(r=>({date:r.date,spent:r.spent,top:r.top}));
   const heavy=rows.filter(r=>r.spent>0).sort((x,y)=>y.spent-x.spent).slice(0,3).map(r=>({date:r.date,spent:r.spent,top:r.top}));
-  const savings=c.budgets?c.budgets.savings:c.savingTarget;
+  const savings=c.budgets?c.budgets.savings:c.savingTarget,p=I.pace(c,key,today),m=I.minimal(c,key),e=state?I.emergency(state,key):null;
   return pick({
    period:{key,start:dates[0],end:dates[dates.length-1],today,daysTotal:dates.length,daysElapsed:elapsed.length},
    income:c.income,
@@ -37,7 +37,9 @@
    recordedDays:rows.filter(r=>r.recorded).length,
    overspentDays:over.length?over:undefined,
    heaviestDays:heavy.length?heavy:undefined,
-   categories:a.categories.slice(0,5).map(x=>({name:x.name,spent:x.spent}))
+   categories:a.categories.slice(0,5).map(x=>({name:x.name,spent:x.spent})),
+   pace:pick({todayAllowance:p.todayAllowance,projectedSpend:p.projectedVariable,projectedOverBudget:p.projectedOver,recordRatePct:p.recordRate,savingRatePct:p.savingRate,targetSavingRatePct:p.targetRate}),
+   minimalism:pick({wantSpent:m.want,wantSharePct:m.wantShare,noSpendDays:p.noSpendDays,longestNoSpendStreak:p.longestNoSpend,subscriptionPerDay:m.subscriptions?m.subscriptionDaily:null,minLifeCost:e?.value??null,emergencyFundMonths:e?.months??null,emergencyTargetMonths:e?e.target:null})
   });
  }
  function fingerprint(summary){

@@ -31,14 +31,19 @@
   const fail=()=>{throw new Error('備份格式或金額不正確，未變更目前資料。');};
   if(!s||s.version!==1||!validMoney(s.savings)||!s.cycles||typeof s.cycles!=='object'||Array.isArray(s.cycles))fail();
   const check=x=>{if(!x||!validMoney(x.budget)||!validMoney(x.actual)||typeof x.done!=='boolean'||(x.done&&x.actual===null))fail();};
+  if(s.allocation!==undefined&&(!s.allocation||typeof s.allocation!=='object'||Array.isArray(s.allocation)||budgetKeys.some(k=>!Number.isInteger(s.allocation[k])||s.allocation[k]<0||s.allocation[k]>100)||budgetKeys.reduce((n,k)=>n+s.allocation[k],0)>100))fail();
+  if(s.emergencyMonths!==undefined&&!(Number.isInteger(s.emergencyMonths)&&s.emergencyMonths>=1&&s.emergencyMonths<=36))fail();
+  if(s.wishlist!==undefined){if(!Array.isArray(s.wishlist)||s.wishlist.length>100)fail();const wishIds=new Set();s.wishlist.forEach(w=>{if(!w||typeof w.id!=='string'||!w.id||w.id.length>40||wishIds.has(w.id)||typeof w.name!=='string'||!w.name||w.name.length>80||!validMoney(w.price,false)||!Number.isFinite(w.addedAt)||!['waiting','bought','skipped'].includes(w.status))fail();wishIds.add(w.id);});}
+  const extra=x=>{if(x.want!==undefined&&typeof x.want!=='boolean')fail();};
   for(const [key,c] of Object.entries(s.cycles)){
    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||+key.slice(0,4)<1900||+key.slice(0,4)>2200||!c||!validMoney(c.income)||!validMoney(c.savingTarget)||!Array.isArray(c.fixed)||c.fixed.length>100||!c.days||typeof c.days!=='object'||Array.isArray(c.days))fail();
+   if(c.closed!==undefined&&typeof c.closed!=='boolean')fail();
    if(c.budgets!==undefined&&(!c.budgets||Array.isArray(c.budgets)||budgetKeys.some(k=>!validMoney(c.budgets[k]))))fail();
-   if(c.undatedOther!==undefined){if(!Array.isArray(c.undatedOther)||c.undatedOther.length>100)fail();c.undatedOther.forEach(x=>{check(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
+   if(c.undatedOther!==undefined){if(!Array.isArray(c.undatedOther)||c.undatedOther.length>100)fail();c.undatedOther.forEach(x=>{check(x);extra(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
    const allowed=new Set(dates(key)),ids=new Set();
    const named=(x,set)=>{check(x);if(typeof x.id!=='string'||set.has(x.id)||typeof x.name!=='string'||x.name.length>80||(x.date!==null&&!allowed.has(x.date)))fail();set.add(x.id);};
    c.fixed.forEach(x=>{named(x,ids);if(!categories.includes(x.category))fail();if(x.items!==undefined){if(x.id!=='subscription'||!Array.isArray(x.items)||x.items.length>100)fail();const subIds=new Set();x.items.forEach(y=>named(y,subIds));}});
-   for(const [date,d] of Object.entries(c.days)){if(!allowed.has(date)||!d||!Array.isArray(d.meals)||d.meals.length!==3||!Array.isArray(d.other)||d.other.length>500)fail();d.meals.forEach(check);d.other.forEach(x=>{check(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
+   for(const [date,d] of Object.entries(c.days)){if(!allowed.has(date)||!d||!Array.isArray(d.meals)||d.meals.length!==3||!Array.isArray(d.other)||d.other.length>500)fail();d.meals.forEach(check);d.other.forEach(x=>{check(x);extra(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
   }
   return s;
  }

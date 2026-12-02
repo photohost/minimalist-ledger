@@ -121,6 +121,7 @@ function renderSettings(){
  $('#budgetSummary').textContent=c.budgets?`支出預算 NT$${money(s.budget)} · 儲蓄 NT$${money(s.savingTarget)} · ${s.unknown?'尚有預算未設定':'配置合計 NT$'+money(s.allocation)}`:'目前沿用舊明細預算，請設定四類預算。';
  $('#budgetSummary').classList.toggle('negative',c.income!==null&&s.allocation>c.income);
  if(c.income!==null&&s.allocation>c.income)$('#budgetSummary').textContent+=' · 配置超過收入 NT$'+money(s.allocation-c.income);
+ $('#allocationSummary').textContent=state.allocation?`分配比例：儲蓄 ${state.allocation.savings}% · 固定 ${state.allocation.fixed}% · 三餐 ${state.allocation.meals}% · 其他 ${state.allocation.other}% · 預備金目標 ${state.emergencyMonths??6} 個月`:'尚未設定分配比例：可先決定儲蓄比例，再依比例填入預算。';
  $('#legacyRecords').innerHTML=c.undatedOther?.length?`<details><summary>舊支出（未指定日期）</summary><p class="muted">以下保留於「其他」統計，不自行指定日期或畫入每日趨勢。</p><ul class="expense-list">${c.undatedOther.map(x=>`<li><div>${esc(x.note)}<small>預算 ${money(x.budget)}</small></div><span>實際 ${money(x.actual)}</span></li>`).join('')}</ul></details>`:'';
 }
 
@@ -135,13 +136,62 @@ function renderAnalysis(){
  const rings=keys.map((key,i)=>{const value=s.buckets[key].spent,length=s.spent?value/s.spent*circ:0;const html=`<circle cx="80" cy="80" r="52" fill="none" stroke="${colors[i]}" stroke-width="18" stroke-dasharray="${length} ${circ-length}" stroke-dashoffset="${-offset}" transform="rotate(-90 80 80)"><title>${names[i]}：${money(value)} 元</title></circle>`;offset+=length;return html;}).join('');
  $('#spendingChart').innerHTML=`<svg viewBox="0 0 160 160" role="img" aria-label="本期支出分布：${keys.map((k,i)=>names[i]+money(s.buckets[k].spent)+'元').join('、')}"><circle cx="80" cy="80" r="52" fill="none" stroke="#e5ded2" stroke-width="18"/>${rings}<text x="80" y="75" text-anchor="middle" font-size="12">${s.spent?'本期支出':'尚無支出'}</text><text x="80" y="99" text-anchor="middle" font-size="18">${money(s.spent)}</text></svg><ul class="chart-legend">${keys.map((k,i)=>`<li><span class="color-key" style="background:${colors[i]}"></span><span>${names[i]}</span><strong>NT$ ${money(s.buckets[k].spent)}</strong><small>${s.spent?(s.buckets[k].spent/s.spent*100).toFixed(1):'0'}%</small></li>`).join('')}</ul>`;
  $('#budgetChart').innerHTML=keys.map((k,i)=>{const b=s.buckets[k],ratio=b.budget>0?b.spent/b.budget*100:null;return `<div class="budget-bar-row"><div><span>${names[i]}</span><small>${money(b.spent)} / ${money(b.budget)}</small></div><div class="budget-track"><span style="width:${ratio===null?0:Math.min(100,ratio)}%;background:${ratio>100?'#ad493d':colors[i]}"></span></div><p class="${ratio>100?'negative':'muted'}">${b.budget===null?'預算未設定':b.budget===0?(b.spent?'無配置，已有花費':'未配置'):ratio.toFixed(1)+'%'+(ratio>100?' · 已超支':'')}</p></div>`;}).join('')+`<div class="saving-plan"><span>儲蓄預算 NT$ ${money(s.savingTarget)}</span><p class="muted">本期預計可存 NT$ ${money(s.projected)}；為估計值，不代表已實際存入。</p></div>`;
- const max=Math.max(...a.daily.map(x=>x.cumulative),1),points=a.daily.map((x,i)=>`${20+i*280/(a.daily.length-1)},${124-x.cumulative/max*100}`).join(' ');
- $('#trendChart').innerHTML=`<svg viewBox="0 0 320 160" role="img" aria-label="已指定日期的累計支出趨勢，合計 ${money(a.daily.at(-1).cumulative)} 元"><path d="M20 24V124H300" fill="none" stroke="#b9ad9d"/><polyline points="${points}" fill="none" stroke="#a15e4b" stroke-width="2.5"/><text x="20" y="148" font-size="12">${a.daily[0].date.slice(5).replace('-','/')}</text><text x="300" y="148" text-anchor="end" font-size="12">${a.daily.at(-1).date.slice(5).replace('-','/')}</text><text x="20" y="16" font-size="12">NT$ ${money(a.daily.at(-1).cumulative)}</text></svg><p class="muted">僅計三餐與其他；固定支出另列，不畫入每日趨勢。未記錄日暫按 0 加總；未指定日期的舊支出不畫入。</p>`;
+ const max=Math.max(...a.daily.map(x=>x.cumulative),1),xy=i=>[20+i*280/(a.daily.length-1),124-a.daily[i].cumulative/max*100],points=a.daily.map((x,i)=>xy(i).join(',')).join(' '),today=L.iso(new Date());
+ const gaps=a.daily.map((x,i)=>x.date<=today&&!x.recorded?`<circle cx="${xy(i)[0]}" cy="${xy(i)[1]}" r="2.6" fill="var(--paper)" stroke="#b9ad9d"><title>${x.date.slice(5).replace('-','/')} 未記帳</title></circle>`:'').join('');
+ $('#trendChart').innerHTML=`<svg viewBox="0 0 320 160" role="img" aria-label="已指定日期的累計支出趨勢，合計 ${money(a.daily.at(-1).cumulative)} 元"><path d="M20 24V124H300" fill="none" stroke="#b9ad9d"/><polyline points="${points}" fill="none" stroke="#a15e4b" stroke-width="2.5"/>${gaps}<text x="20" y="148" font-size="12">${a.daily[0].date.slice(5).replace('-','/')}</text><text x="300" y="148" text-anchor="end" font-size="12">${a.daily.at(-1).date.slice(5).replace('-','/')}</text><text x="20" y="16" font-size="12">NT$ ${money(a.daily.at(-1).cumulative)}</text></svg><p class="muted">僅計三餐與其他；固定支出另列，不畫入每日趨勢。空心點為未記帳的日子（未知，不等於 0 元）；未指定日期的舊支出不畫入。</p>`;
  $('#categoryTable').innerHTML=a.categories.length?`<table><caption>其他支出分類</caption><thead><tr><th>分類</th><th>實際金額</th></tr></thead><tbody>${a.categories.map(x=>`<tr><td>${esc(x.name)}</td><td>NT$ ${money(x.spent)}</td></tr>`).join('')}</tbody></table>`:'<p class="empty-state">尚無「其他」分類消費，記帳後即時更新。</p>';
  $('#analysisNote').textContent=`${selected} · ${s.unknown?'預算尚未設定完整；':''}僅統計實際輸入的消費，不含儲蓄。`;
  $('#analysisMonth').value=selected;
+ renderPlan();
  renderAi();
 }
+// 本期節奏、儲蓄與預備金、極簡指標、冷靜清單。
+const card=(label,value,note='',bad=false)=>`<div class="plan-card${bad?' negative':''}"><span>${label}</span><strong>${value}</strong>${note?`<small>${note}</small>`:''}</div>`;
+const nt=n=>n===null?'—':'NT$ '+money(n);
+const pctText=n=>n===null?'—':n.toFixed(n%1?1:0)+'%';
+function renderPlan(){
+ const c=cycle(),today=L.iso(new Date()),p=I.pace(c,selected,today),m=I.minimal(c,selected),e=I.emergency(state,selected),w=I.wishes(state);
+ $('#paceBox').innerHTML=[
+  card('今日可用',p.inCycle?nt(p.todayAllowance):'—',p.inCycle?(p.todayAllowance===null?'設定三餐與其他預算後計算':`剩餘預算 ÷ 剩下 ${p.daysLeft} 天（含今天）；今天已花 ${nt(p.todaySpent)}`):'不是目前這一期',p.todayAllowance!==null&&p.todaySpent>p.todayAllowance),
+  card('照目前步調，期末花費',nt(p.projectedVariable),p.projectedVariable===null?'記帳後才能推估':p.projectedOver===null?'三餐與其他；預算未設定':p.projectedOver>0?`超出預算 ${nt(p.projectedOver)}，該踩煞車了`:`在預算內，還有 ${nt(-p.projectedOver)}`,p.projectedOver>0),
+  card('記帳完整率',pctText(p.recordRate),`${p.recordedDays} / ${p.elapsed} 天；未記帳不算 0 元，推估時以平均補上`),
+  card(p.finished?'本期儲蓄率':'預估儲蓄率',pctText(p.savingRate),p.targetRate===null?'設定收入與儲蓄預算後比較':`目標 ${pctText(p.targetRate)}`,p.savingRate!==null&&p.targetRate!==null&&p.savingRate<p.targetRate)
+ ].join('');
+ const basis=e.basis==='history'?`近 ${e.cycles} 期三餐＋固定支出平均`:e.basis==='budget'?'暫用本期三餐＋固定預算':'記滿半期的帳後自動計算';
+ const pct=state.allocation;
+ $('#savingBox').innerHTML=[
+  card('最低生活成本（每期）',nt(e.value),basis),
+  card('緊急預備金',e.months===null?'—':e.months.toFixed(1)+' 個月',e.goal===null?'需要最低生活成本與目前存款':`目標 ${e.target} 個月 · ${nt(e.goal)}${e.months!==null&&e.months<e.target?`，還差 ${nt(Math.max(0,e.goal-state.savings))}`:'，已達成'}`,e.months!==null&&e.months<e.target),
+  card('分配比例',pct?`存 ${pct.savings}%`:'未設定',pct?`固定 ${pct.fixed}% · 三餐 ${pct.meals}% · 其他 ${pct.other}%`:'在「設定」設定比例，先存再花')
+ ].join('');
+ $('#savingActions').innerHTML=c.closed?'<p class="muted">本期結餘已轉入目前存款。</p>':p.leftover>0?`<button type="button" id="closeCycle">把本期結餘 ${nt(p.leftover)} 加入目前存款</button>`:'';
+ if($('#closeCycle'))$('#closeCycle').onclick=closeCycle;
+ $('#minimalBox').innerHTML=[
+  card('「想要」佔其他',pctText(m.wantShare),m.otherSpent?`想要 ${nt(m.want)} / 其他 ${nt(m.otherSpent)}；記「其他」時可勾選`:'尚無「其他」花費'),
+  card('零支出日',p.noSpendDays+' 天',`最長連續 ${p.longestNoSpend} 天`),
+  card('訂閱持有成本',m.subscriptions?nt(m.subscriptionDaily)+' / 天':'—',m.subscriptions?`${m.subscriptions} 筆，每期 ${nt(m.subscriptionMonthly)}；每期檢查還要不要續`:'沒有訂閱'),
+  card('冷靜清單省下',nt(w.saved),'放棄購買的累計金額')
+ ].join('');
+ $('#wishBox').innerHTML=(w.waiting.length||w.decided.length)?`<ul class="wish-list">${w.waiting.map(x=>`<li><div><strong>${esc(x.name)}</strong><small>${nt(x.price)} · ${x.ready?'冷靜期已過，還想要嗎？':`再等 ${x.hoursLeft} 小時`}</small></div><span class="wish-actions">${x.ready?`<button type="button" data-wish="bought" data-id="${esc(x.id)}">買了</button><button type="button" data-wish="skipped" data-id="${esc(x.id)}">不買了</button>`:''}<button type="button" data-wish="remove" data-id="${esc(x.id)}" aria-label="移除 ${esc(x.name)}">移除</button></span></li>`).join('')}${w.decided.map(x=>`<li class="decided"><div><strong>${esc(x.name)}</strong><small>${nt(x.price)} · ${x.status==='skipped'?'已放棄，省下':'已購買'}</small></div></li>`).join('')}</ul>`:'<p class="empty-state">清單是空的。下次想衝動購物時，先放進來。</p>';
+}
+function mutateState(fn){try{const next=L.clone(state);next.cycles[selected]??=L.defaults();fn(next,next.cycles[selected]);commit(next);render();}catch(e){toast(e.message||'儲存失敗，請匯出備份後重試。');}}
+function closeCycle(){if(cycle().closed)return;const p=I.pace(cycle(),selected,L.iso(new Date()));if(!(p.leftover>0))return;mutateState((s,c)=>{if(c.closed)return;s.savings=Math.round(((s.savings??0)+p.leftover)*100)/100;c.closed=true;});toast(`已把 ${nt(p.leftover)} 加入目前存款。`);}
+$('#wishBox').onclick=e=>{const b=e.target.closest('button[data-wish]');if(!b)return;const id=b.dataset.id,act=b.dataset.wish;
+ mutateState(s=>{s.wishlist=(s.wishlist||[]).flatMap(x=>x.id!==id?[x]:act==='remove'?[]:[{...x,status:act}]);});
+ if(act==='bought')toast('記得到當天的「其他」記上這筆，並勾選「想要」。');};
+$('#wishAdd').onclick=()=>show('加入冷靜清單',`<label>想買的東西<input id="wishName" maxlength="80" placeholder="例如：新耳機"></label>${num('價格','wishPrice',null)}<p class="hint">48 小時後再決定要不要買。清單會跟帳目一起同步。</p>`,(c,s)=>{
+ const name=$('#wishName').value.trim(),price=read('wishPrice');if(!name)throw Error('請輸入名稱。');if(price===null)throw Error('請輸入價格。');
+ s.wishlist=[...(s.wishlist||[]),{id:'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,price,addedAt:Date.now(),status:'waiting'}];
+ if(s.wishlist.length>100)s.wishlist=s.wishlist.filter(x=>x.status==='waiting').concat(s.wishlist.filter(x=>x.status!=='waiting').slice(-(100-s.wishlist.filter(x=>x.status==='waiting').length)));});
+function editAllocation(){const p=state.allocation||{fixed:35,meals:25,other:15,savings:25},field=(label,id,v,max)=>`<label>${label}<input type="number" inputmode="numeric" id="${id}" min="1" max="${max}" step="1" value="${v}"></label>`;
+ show('比例分配與預備金目標',`<p class="hint">先決定要存多少，剩下的才分給生活。比例由你決定，以下預設只是起點，不是理財建議。</p><div class="fields">${field('儲蓄 %','ps',p.savings,100)}${field('固定支出 %','pf',p.fixed,100)}${field('三餐 %','pm',p.meals,100)}${field('其他 %','po',p.other,100)}</div>${field('緊急預備金目標（幾個月的最低生活成本）','pe',state.emergencyMonths??6,36)}<label class="want-toggle"><input type="checkbox" id="papply"${cycle().income!==null?' checked':''}>儲存後依比例填入 ${selected} 這一期的四類預算（需已填收入）</label>`,(c,s)=>{
+  const n=id=>{const v=Number($('#'+id).value);if(!Number.isInteger(v)||v<0)throw Error('比例請填 0 以上的整數。');return v;};
+  const pct={savings:n('ps'),fixed:n('pf'),meals:n('pm'),other:n('po')},sum=pct.savings+pct.fixed+pct.meals+pct.other,months=Number($('#pe').value);
+  if(sum>100)throw Error(`比例合計 ${sum}%，不能超過 100%。`);if(!Number.isInteger(months)||months<1||months>36)throw Error('預備金目標請填 1 到 36 個月。');
+  s.allocation=pct;s.emergencyMonths=months;
+  if($('#papply').checked){if(c.income===null)throw Error('請先在「設定四類預算與收入」填入本期收入。');c.budgets=I.allocate(c.income,pct);c.savingTarget=c.budgets.savings;}
+ });}
+$('#allocationEdit').onclick=editAllocation;
 // 小光點評：只送彙總（金額、日期、分類），結果只存在這個瀏覽器。
 let aiBusy=false,aiError='';
 const aiCacheKey=()=>KEY+'-xiaoguang';
@@ -151,7 +201,7 @@ const botBubble=text=>`<div class="chat-row bot"><img class="chat-avatar" src="x
 const meBubble=text=>`<div class="chat-row me"><p class="chat-bubble">${esc(text)}</p></div>`;
 function renderAi(){
  const box=$('#aiThread');if(!box)return;
- const summary=AI.buildSummary(cycle(),selected,L.iso(new Date())),print=AI.fingerprint(summary),saved=aiSaved()[selected],ask=$('#aiAsk');
+ const summary=AI.buildSummary(cycle(),selected,L.iso(new Date()),state),print=AI.fingerprint(summary),saved=aiSaved()[selected],ask=$('#aiAsk');
  let html;
  if(aiBusy)html=meBubble('幫我點評這期開銷')+'<div class="chat-row bot"><img class="chat-avatar" src="xiaoguang.png" alt="" width="44" height="44"><div class="chat-body"><span class="chat-name">小光</span><p class="chat-bubble typing" aria-label="小光正在看帳"><i></i><i></i><i></i></p></div></div>';
  else if(!AI.hasData(summary))html=botBubble('這期還沒有花費可以點評。先記幾筆，我再來挑毛病。');
@@ -165,7 +215,7 @@ function renderAi(){
 }
 async function askAi(){
  if(aiBusy||!googleMode)return;
- const cycleKey=selected,summary=AI.buildSummary(cycle(),cycleKey,L.iso(new Date()));
+ const cycleKey=selected,summary=AI.buildSummary(cycle(),cycleKey,L.iso(new Date()),state);
  if(!AI.hasData(summary))return;
  aiBusy=true;aiError='';renderAi();
  try{aiSave(cycleKey,{print:AI.fingerprint(summary),reply:await AI.requestReview(summary)});}
@@ -253,9 +303,9 @@ function checkbox(id,done){return `<label class="check"><input type="checkbox" i
 function readItem(prefix){const x={budget:read(prefix+'b'),actual:read(prefix+'a'),done:$('#'+prefix+'d').checked};if(x.done&&x.actual===null)throw Error('勾選完成前，請填寫實際金額。');return x;}
 function editMeal(date,index){const x=cycle().days[date]?.meals[index]||L.item();show(date+' · '+L.mealNames[index],`${num('實際金額','ma',x.actual)}<p class="hint">按儲存即記帳；填 0 表示沒有花費，留空則清除這筆金額。</p>`,c=>{const actual=read('ma');L.day(c,date).meals[index]={...x,actual,done:actual!==null};});}
 const options=selected=>(L.dailyCategories.includes(selected)?L.dailyCategories:[selected,...L.dailyCategories]).map(x=>`<option ${x===selected?'selected':''}>${esc(x)}</option>`).join('');
-function detailRow(x={category:'其他',note:'',...L.item()}){return `<div class="detail-row" data-budget="${x.budget??''}"><div class="row-top"><select aria-label="分類">${options(x.category)}</select><button type="button" class="remove">移除</button></div><label>說明<input class="note" maxlength="200" value="${esc(x.note)}" placeholder="例如：咖啡、回診"></label>${num('實際金額','',x.actual,'actual')}</div>`;}
+function detailRow(x={category:'其他',note:'',...L.item()}){return `<div class="detail-row" data-budget="${x.budget??''}"><div class="row-top"><select aria-label="分類">${options(x.category)}</select><button type="button" class="remove">移除</button></div><label>說明<input class="note" maxlength="200" value="${esc(x.note)}" placeholder="例如：咖啡、回診"></label>${num('實際金額','',x.actual,'actual')}<label class="want-toggle"><input type="checkbox" class="want"${x.want?' checked':''}>這筆是「想要」，不是「需要」</label></div>`;}
 function editOther(date){const c=cycle(),rows=c.days[date]?.other||[];show(date+' · 其他',`<p class="hint">只記錄每日額外花費。房租與訂閱請到「設定」，不在此重複記錄。信用卡僅記未曾入帳的消費。</p><div id="rows">${rows.map(detailRow).join('')}</div><button type="button" id="addRow">新增明細</button>`,draft=>{
- const list=[];for(const row of $('#rows').children){const actual=readAmount(row.querySelector('.actual'));const x={category:row.querySelector('select').value,note:row.querySelector('.note').value,budget:row.dataset.budget===''?null:Number(row.dataset.budget),actual,done:actual!==null};list.push(x);}L.day(draft,date).other=list;
+ const list=[];for(const row of $('#rows').children){const actual=readAmount(row.querySelector('.actual'));const x={category:row.querySelector('select').value,note:row.querySelector('.note').value,budget:row.dataset.budget===''?null:Number(row.dataset.budget),actual,done:actual!==null};if(row.querySelector('.want').checked)x.want=true;list.push(x);}L.day(draft,date).other=list;
  });
  $('#addRow').onclick=()=>$('#rows').insertAdjacentHTML('beforeend',detailRow());
  $('#rows').onclick=e=>{if(e.target.classList.contains('remove'))e.target.closest('.detail-row').remove();};
