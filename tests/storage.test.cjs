@@ -23,7 +23,7 @@ test('小光點評區：無花費不開放，未登入提示登入，已登入�
 
 test('雲端狀態徽章：每個字一格翻牌，字詞三字以內，並保留可讀的無障礙文字',async()=>{
  const a=app();
- assert.deepEqual(a.run('Object.values(statusLabels)'),['讀取中','未登入','同步中','待同步','均最新']);
+ assert.equal(a.run('JSON.stringify(Object.values(statusLabels))'),JSON.stringify(['讀取中','未登入','同步中','待同步','均最新']));
  assert.ok(a.run('Object.values(statusLabels).every(x=>Array.from(x).length<=3)'));
  a.run("badgeState='';syncBadge('latest')");
  const html=a.run("$('#syncBadge').innerHTML");
