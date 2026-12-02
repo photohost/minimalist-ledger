@@ -29,17 +29,29 @@ button,input,select{border-radius:2px}input,select{background:#fffdf7}.panel-tit
 
 #googleConfig{width:100%;max-width:100%;padding:10px;border:1px solid var(--line);background:#fffdf7;color:var(--ink);font-size:.8125rem}#googleIdentity{overflow-wrap:anywhere}#googleStatus{font-size:.875rem;line-height:1.6;margin:12px 0}#googleLogin{margin:16px 0 8px;min-height:44px}.google-actions{display:grid;gap:10px}.google-actions button{min-height:44px}.backup-heading{margin-top:24px!important}
 
-/* 既有稿紙配色；逐字跳起並沿 Y 軸轉兩圈，落地後小彈。 */
-.sync-coin{display:inline-flex;gap:.025em;align-items:baseline;perspective:650px;white-space:nowrap;color:var(--green);font-weight:500;line-height:1.7;padding-top:.7em}
+/* 設定視窗等處的靜態狀態文字 */
+.sync-coin{white-space:nowrap;color:var(--green);font-weight:500}
 .sync-coin.is-guest,.sync-coin.is-pending{color:var(--ink)}
-.coin-letter{display:inline-block;transform-origin:50% 75%;transform-style:preserve-3d;animation:sync-coin-flip 2.4s cubic-bezier(.3,.05,.2,1) infinite;animation-delay:calc(var(--coin-index) * .14s);will-change:transform}
 .sync-detail{font:inherit;color:inherit;overflow-wrap:anywhere}
 .app-shell .sync-badge{flex-shrink:0;align-self:center;font-size:clamp(1.1rem,4.9vw,1.65rem);line-height:1.4;text-align:right}
-.sync-badge .sync-coin{font-weight:700;line-height:1.35}
+/* 翻牌徽章：沿用稿紙主題色；底色依狀態取 --ink／--muted／--green，字用 --paper。 */
+.sync-flaps{--flap-bg:var(--green);display:inline-flex;gap:.06em;align-items:center;white-space:nowrap;font-weight:700;vertical-align:middle}
+.sync-flaps.is-guest,.sync-flaps.is-pending{--flap-bg:var(--ink)}
+.sync-flaps.is-login,.sync-flaps.is-syncing{--flap-bg:var(--muted)}
+.flap{position:relative;display:inline-block;width:1.08em;height:1.5em;perspective:320px;line-height:1.5em;text-align:center;color:var(--paper)}
+.flap-half{position:absolute;left:0;right:0;height:50%;overflow:hidden;background:var(--flap-bg);backface-visibility:hidden;transform-style:preserve-3d}
+.flap-half::before{content:"";position:absolute;inset:0;pointer-events:none}
+.flap-top,.flap-leaf-top{top:0;border-radius:.14em .14em 0 0;transform-origin:50% 100%}
+.flap-bottom,.flap-leaf-bottom{bottom:0;border-radius:0 0 .14em .14em;transform-origin:50% 0}
+.flap-top::before,.flap-leaf-top::before{background:linear-gradient(#ffffff1f,#0000001a)}
+.flap-bottom::before,.flap-leaf-bottom::before{background:linear-gradient(#00000026,#ffffff14)}
+.flap-half i{position:absolute;left:0;right:0;height:200%;font-style:normal;line-height:1.5em}
+.flap-top i,.flap-leaf-top i{top:0}
+.flap-bottom i,.flap-leaf-bottom i{top:-100%}
+.flap-leaf-top,.flap-leaf-bottom{z-index:2;visibility:hidden}
+.flap::after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:#0000008c;z-index:3;pointer-events:none}
 @media(max-width:370px){.app-shell .card-heading{flex-wrap:wrap;column-gap:6px;row-gap:0}}
 #loginPrompt{max-width:min(26rem,calc(100% - 24px));line-height:1.7}#loginPrompt .dialog-actions{flex-wrap:wrap}#loginPrompt button{min-height:44px}
-@keyframes sync-coin-flip{0%,8%{transform:translateY(0) rotateY(0deg)}25%{transform:translateY(-.65em) rotateY(360deg)}43%{transform:translateY(0) rotateY(720deg)}52%{transform:translateY(-.2em) rotateY(720deg)}62%,100%{transform:translateY(0) rotateY(720deg)}}
-@media(prefers-reduced-motion:reduce){.coin-letter{animation:none;transform:none;will-change:auto}.sync-coin{padding-top:0}}
 .amount-field{min-width:0}
 .amount-input{font-size:1rem;font-variant-numeric:tabular-nums}
 .amount-keys{display:none;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:4px;margin:4px 0 8px}

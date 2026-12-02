@@ -14,19 +14,68 @@ const I=LedgerInsights;
 const AI=LedgerAI;
 const money=n=>n===null?'—':new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const statusLabels={login:'登入中',guest:'未登入',syncing:'雲端同步中',pending:'雲端尚未同步',latest:'雲端均最新'};
+const statusLabels={login:'讀取中',guest:'未登入',syncing:'同步中',pending:'待同步',latest:'均最新'};
 let badgeState='';
+// 一般狀態文字（設定視窗等）：靜態呈現，不做動畫。
 function syncText(element,message,phase=''){
  if(!element)return;element.textContent=message;
  if(!phase)return;
  const label=statusLabels[phase],detail=message===label?'':message;
- element.innerHTML='<span class="sync-coin is-'+phase+'" role="img" aria-label="'+label+'">'+Array.from(label).map((letter,index)=>'<span class="coin-letter" aria-hidden="true" style="--coin-index:'+index+'">'+letter+'</span>').join('')+'</span>'+(detail?'<span class="sync-detail"> · '+esc(detail)+'</span>':'');
+ element.innerHTML='<span class="sync-coin is-'+phase+'" role="img" aria-label="'+label+'">'+esc(label)+'</span>'+(detail?'<span class="sync-detail"> · '+esc(detail)+'</span>':'');
+}
+// 雲端狀態徽章：翻牌（Split Flap）。每字一格，上下兩半，中間分隔線；
+// 狀態改變時由左到右依序翻過隨機字，最後停在正確的字上。
+const FLAP_POOL=Array.from('未登入同步中均最新讀取待記帳留白日月年金額支出收入預算儲蓄更新完成已');
+const FLAP_STEP=80,FLAP_GAP=130;
+let badgeLabel='',flapRun=0,flapLoop=null;
+const flapHalf=(cls,char)=>'<span class="flap-half '+cls+'"><i>'+esc(char)+'</i></span>';
+function flapMarkup(label,phase,from){
+ return '<span class="sync-flaps is-'+phase+'" role="img" aria-label="'+label+'">'+Array.from(label).map((char,index)=>{
+  const start=from?from[index]??'':char;
+  return '<span class="flap" aria-hidden="true">'+flapHalf('flap-top',start)+flapHalf('flap-bottom',start)+flapHalf('flap-leaf-top',start)+flapHalf('flap-leaf-bottom',start)+'</span>';
+ }).join('')+'</span>';
+}
+function flapStep(cell,from,to){
+ const [top,bottom,leafTop,leafBottom]=Array.from(cell.children),set=(half,char)=>{half.firstChild.textContent=char;};
+ for(const half of [leafTop,leafBottom])half.getAnimations?.().forEach(a=>a.cancel());
+ set(top,to);set(bottom,from);set(leafTop,from);set(leafBottom,to);
+ leafTop.style.visibility=leafBottom.style.visibility='visible';
+ leafTop.animate([{transform:'rotateX(0deg)'},{transform:'rotateX(-90deg)'}],{duration:FLAP_STEP/2,easing:'ease-in',fill:'forwards'});
+ leafBottom.animate([{transform:'rotateX(90deg)'},{transform:'rotateX(0deg)'}],{duration:FLAP_STEP/2,delay:FLAP_STEP/2,easing:'ease-out',fill:'both'});
+ return ()=>{set(bottom,to);leafTop.style.visibility=leafBottom.style.visibility='hidden';};
+}
+function flapPlay(root,label,from){
+ const cells=Array.from(root.children),token=++flapRun,alive=()=>flapRun===token&&root.isConnected&&!document.hidden;
+ cells.forEach((cell,index)=>{
+  const final=Array.from(label)[index],laps=5+index*2;let current=from?from[index]??'':final;
+  const sequence=[];let last=current;
+  for(let n=0;n<laps;n++){let pick;do pick=FLAP_POOL[Math.floor(Math.random()*FLAP_POOL.length)];while(pick===last);sequence.push(pick);last=pick;}
+  sequence.push(final);
+  sequence.forEach((char,n)=>setTimeout(()=>{
+   if(!alive()){if(flapRun===token&&root.isConnected)for(const x of cell.children)x.firstChild.textContent=final;return;}
+   const done=flapStep(cell,current,char);current=char;setTimeout(()=>{if(root.isConnected)done();},FLAP_STEP);
+  },index*FLAP_GAP+n*FLAP_STEP));
+ });
+}
+const canFlap=root=>typeof setInterval==='function'&&typeof root.querySelectorAll==='function'&&typeof document.createElement==='function'&&typeof document.createElement('i').animate==='function'&&!(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+function flapBadge(element,label,phase){
+ if(!element)return;
+ if(flapLoop){clearInterval(flapLoop);flapLoop=null;}flapRun++;
+ const from=badgeLabel?Array.from(badgeLabel):null;
+ element.textContent=label;
+ element.innerHTML=flapMarkup(label,phase,from);
+ badgeLabel=label;
+ const root=element.firstChild;
+ if(!canFlap(element)||document.hidden)return;
+ flapPlay(root,label,from);
+ // 進行中（讀取中、同步中）每幾秒再翻一次，表示仍在運作。
+ if(phase==='syncing'||phase==='login')flapLoop=setInterval(()=>{if(root.isConnected&&!document.hidden)flapPlay(root,label,Array.from(label));else clearInterval(flapLoop);},3200);
 }
 function syncBadge(phase=''){
  if(!phase)phase=googleMode?'pending':'guest';
  if(phase===badgeState)return;
  badgeState=phase;
- syncText($('#syncBadge'),statusLabels[phase],phase);
+ flapBadge($('#syncBadge'),statusLabels[phase],phase);
 }
 function toast(s){$('#notice').textContent=s;$('#notice').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#notice').hidden=true,6000);toast.timer?.unref?.();}
 try{raw=ledgerStorage.getItem(KEY);if(raw!==null)state=L.migrate(JSON.parse(raw));}catch(e){blocked=true;$('#saveStatus').textContent='無法讀取資料：請先匯出原始資料，或匯入有效備份';}

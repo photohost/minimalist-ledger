@@ -64,7 +64,7 @@ test('首頁等待登入檢查結束再提醒，稍後登入跨同一分頁重�
   first.run(setup+'connection.restore=()=>connection.wait');
   first.run('connection').wait = new Promise(resolve => { finishRestore=resolve; });
   const preparing = first.run('prepareGoogle()');
-  assert.equal(first.elements.get('#syncBadge').textContent,'登入中');
+  assert.equal(first.elements.get('#syncBadge').textContent,'讀取中');
   assert.equal(first.elements.get('#loginPrompt').open,false);
   finishRestore(null);
   await preparing;
@@ -73,7 +73,7 @@ test('首頁等待登入檢查結束再提醒，稍後登入跨同一分頁重�
   assert.match(first.elements.get('#loginPromptDuration').textContent,/30 天/);
   first.elements.get('#loginLater').onclick();
   first.change(44);
-  assert.equal(first.elements.get('#syncBadge').textContent,'雲端尚未同步');
+  assert.equal(first.elements.get('#syncBadge').textContent,'待同步');
   const reopened = browser({ session, local:first.local });
   await reopened.run(setup+'prepareGoogle()');
   assert.equal(reopened.elements.get('#loginPrompt').open,false);
@@ -86,20 +86,20 @@ test('首頁登入、離線、上傳與確認成功使用對應狀態', async ()
   tab.elements.get('#loginNow').onclick();
   await new Promise(resolve => setImmediate(resolve));
   const label = () => tab.elements.get('#syncBadge').textContent;
-  assert.equal(label(),'雲端均最新');
+  assert.equal(label(),'均最新');
   assert.equal(tab.elements.get('#loginPrompt').open,false);
   tab.window.navigator.onLine=false;
   tab.events.get('offline')();
   tab.change(55);
-  assert.equal(label(),'雲端尚未同步');
+  assert.equal(label(),'待同步');
   let release;
   tab.gateSave(new Promise(resolve => { release=resolve; }));
   tab.window.navigator.onLine=true;
   const uploading=tab.events.get('online')();
-  assert.equal(label(),'雲端同步中');
+  assert.equal(label(),'同步中');
   release();
   await uploading;
-  assert.equal(label(),'雲端均最新');
+  assert.equal(label(),'均最新');
   await tab.run('logoutGoogle()');
   assert.equal(label(),'未登入');
 });
@@ -108,7 +108,7 @@ test('自動恢復登入完成後直接顯示帳本', async () => {
   const tab=browser();
   await tab.run('window.LEDGER_GOOGLE_CONFIG={clientId:"'+clientId+'"};connection.restore=connection.signIn;prepareGoogle()');
   assert.equal(tab.elements.get('#loginPrompt').open,false);
-  assert.equal(tab.elements.get('#syncBadge').textContent,'雲端均最新');
+  assert.equal(tab.elements.get('#syncBadge').textContent,'均最新');
 });
 
 test('首次登入空白 Drive 後第一次儲存自動上傳，原本帳本獨立', async () => {
@@ -245,7 +245,7 @@ test('上傳途中再記一筆，已上傳的快照不會標成最新本機版�
   assert.equal(tab.remote.get('A').data.savings, 10);
   assert.equal(JSON.parse(tab.local.get(accountKey)).savings, 20);
   assert.equal(tab.run('googleDirty()'), true);
-  assert.equal(tab.elements.get('#syncBadge').textContent, '雲端尚未同步');
+  assert.equal(tab.elements.get('#syncBadge').textContent, '待同步');
   await tab.run('flushGoogle()');
   assert.equal(tab.remote.get('A').data.savings, 20);
 });
