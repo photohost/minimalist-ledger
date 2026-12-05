@@ -12,18 +12,18 @@ test('今日可用＝（剩餘預算＋今天已花）÷ 剩餘天數，含今�
  assert.equal(p.inCycle,true);assert.equal(p.finished,false);
 });
 
-test('步調推估只用已記帳日的平均，未記帳日不當 0 元',()=>{
+test('步調推估：未記帳日視為 0 元，以已過日子平均推估',()=>{
  const c=cycle();c.days['2026-11-05']=day(100,200,300);
  const p=I.pace(c,'2026-11','2026-11-14');
- assert.equal(p.recordedDays,1);assert.equal(p.elapsed,10);assert.equal(p.recordRate,10);
- assert.equal(p.projectedVariable,600*30);assert.equal(p.projectedOver,600*30-9000);
- assert.ok(p.savingRate<p.targetRate);
+ assert.equal(p.elapsed,10);assert.equal(p.avgDaily,60);
+ assert.equal(p.projectedVariable,600+60*20);assert.equal(p.projectedOver,600+60*20-9000);
+ assert.ok(p.savingRate>p.targetRate);
 });
 
 test('期末結算：儲蓄率用實際支出，計算結餘；零支出日與最長連續天數',()=>{
  const c=cycle();c.days['2026-11-05']=day(0,0,0);c.days['2026-11-06']=day(0,0,0);c.days['2026-11-07']=day(50,0,0);c.days['2026-11-08']=day(0,0,0);
  const p=I.pace(c,'2026-11','2026-12-10');
- assert.equal(p.finished,true);assert.equal(p.noSpendDays,3);assert.equal(p.longestNoSpend,2);
+ assert.equal(p.finished,true);assert.equal(p.noSpendDays,29);assert.equal(p.longestNoSpend,27);
  assert.equal(p.leftover,40000-50);assert.equal(p.savingRate,Math.round((40000-50)/40000*10000)/100);assert.equal(p.todayAllowance,null);
 });
 
@@ -34,14 +34,14 @@ test('極簡指標：想要佔比與訂閱每日持有成本',()=>{
  assert.equal(m.want,300);assert.equal(m.wantShare,75);assert.equal(m.subscriptionMonthly,300);assert.equal(m.subscriptionDaily,10);
 });
 
-test('最低生活成本：近三期換算整期，記帳不足半期的不採計；沒有歷史改用預算',()=>{
+test('最低生活成本：近三期，沒記的日子算 0 元，完全沒記的期別不採計；沒有歷史改用預算',()=>{
  const s={version:1,savings:60000,cycles:{}};
  const a=cycle();L.dates('2026-09').slice(0,20).forEach(d=>a.days[d]=day(100,100,100));
- const thin=cycle();thin.days['2026-10-05']=day(9999,0,0);
- s.cycles['2026-09']=a;s.cycles['2026-10']=thin;s.cycles['2026-11']=cycle();
+ const thin=cycle();const empty=cycle();thin.days['2026-10-05']=day(9999,0,0);
+ s.cycles['2026-08']=empty;s.cycles['2026-09']=a;s.cycles['2026-10']=thin;s.cycles['2026-11']=cycle();
  const r=I.minLifeCost(s,'2026-11');
- assert.equal(r.basis,'history');assert.equal(r.cycles,1);assert.equal(r.value,300*30+15000);
- const e=I.emergency(s,'2026-11');assert.equal(e.target,6);assert.equal(e.months,Math.round(60000/24000*100)/100);assert.equal(e.goal,144000);
+ assert.equal(r.basis,'history');assert.equal(r.cycles,2);assert.equal(r.value,Math.round(((300*20+15000)+(9999+15000))/2*100)/100);
+ const e=I.emergency(s,'2026-11');assert.equal(e.target,6);assert.equal(e.months,Math.round(60000/r.value*100)/100);assert.equal(e.goal,Math.round(r.value*6*100)/100);
  const fresh={version:1,savings:null,cycles:{'2026-11':cycle()}};
  assert.deepEqual(I.minLifeCost(fresh,'2026-11'),{value:21000,basis:'budget',cycles:0});
  assert.equal(I.emergency(fresh,'2026-11').months,null);
@@ -72,6 +72,6 @@ test('資料驗證接受新欄位，拒絕錯誤格式；舊資料不受影響',
 test('小光彙總加入節奏與極簡指標',()=>{
  const s={version:1,savings:50000,cycles:{}},c=cycle();c.days['2026-11-05']=day(100,0,0,[{...it(300,{want:true}),category:'娛樂',note:''}]);s.cycles['2026-11']=c;
  const sum=AI.buildSummary(c,'2026-11','2026-11-06',s);
- assert.equal(sum.minimalism.wantSharePct,100);assert.equal(sum.minimalism.minLifeCost,21000);assert.equal(sum.pace.recordRatePct,50);
+ assert.equal(sum.minimalism.wantSharePct,100);assert.equal(sum.minimalism.minLifeCost,21000);assert.ok(sum.pace.avgDailySpend>0);
  assert.ok(JSON.stringify(sum).length<6000);
 });

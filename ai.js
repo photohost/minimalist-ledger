@@ -18,9 +18,8 @@
   const elapsed=dates.filter(d=>d<=today);
   const rows=elapsed.map(date=>{const entries=dayEntries(c,date),spent=round(entries.reduce((n,x)=>n+x.amount,0));
    const meals=round(entries.filter(x=>!x.name.startsWith('其他')).reduce((n,x)=>n+x.amount,0));
-   const recorded=!!c.days[date]&&(c.days[date].meals.some(x=>x.actual!==null)||c.days[date].other.some(x=>x.actual!==null));
    const top=entries.slice().sort((x,y)=>y.amount-x.amount)[0];
-   return {date,spent,meals,recorded,top:top?`${top.name} ${round(top.amount)}`:undefined};});
+   return {date,spent,meals,top:top?`${top.name} ${round(top.amount)}`:undefined};});
   const dayLimit=b.dailyTotalBudget,mealLimit=b.dailyMealBudget;
   const over=rows.filter(r=>(dayLimit!==null&&r.spent>Math.max(0,dayLimit)+0.000001)||(mealLimit!==null&&r.meals>mealLimit+0.000001))
    .sort((x,y)=>y.spent-x.spent).slice(0,5).map(r=>({date:r.date,spent:r.spent,top:r.top}));
@@ -34,11 +33,10 @@
    projectedSaving:s.projected,
    remainingBudget:b.remainingTotal,
    dailyAllowance:dayLimit===null?null:round(dayLimit),
-   recordedDays:rows.filter(r=>r.recorded).length,
    overspentDays:over.length?over:undefined,
    heaviestDays:heavy.length?heavy:undefined,
    categories:a.categories.slice(0,5).map(x=>({name:x.name,spent:x.spent})),
-   pace:pick({todayAllowance:p.todayAllowance,projectedSpend:p.projectedVariable,projectedOverBudget:p.projectedOver,recordRatePct:p.recordRate,savingRatePct:p.savingRate,targetSavingRatePct:p.targetRate}),
+   pace:pick({todayAllowance:p.todayAllowance,projectedSpend:p.projectedVariable,projectedOverBudget:p.projectedOver,avgDailySpend:p.avgDaily,savingRatePct:p.savingRate,targetSavingRatePct:p.targetRate}),
    minimalism:pick({wantSpent:m.want,wantSharePct:m.wantShare,noSpendDays:p.noSpendDays,longestNoSpendStreak:p.longestNoSpend,subscriptionPerDay:m.subscriptions?m.subscriptionDaily:null,minLifeCost:e?.value??null,emergencyFundMonths:e?.months??null,emergencyTargetMonths:e?e.target:null})
   });
  }

@@ -37,7 +37,7 @@ test('分析頁新區塊：節奏、預備金與極簡指標都會繪製，期�
  const a=app();
  a.run(`currentView="analysis";const next=L.clone(state);next.savings=1000;const c=next.cycles['2026-09']=L.defaults();c.income=30000;c.budgets={meals:6000,other:3000,fixed:10000,savings:5000};
   c.days['2026-09-05']={meals:[{budget:null,actual:100,done:true},{budget:null,actual:0,done:true},{budget:null,actual:0,done:true}],other:[{category:'娛樂',note:'',budget:null,actual:400,done:true,want:true}]};state=next;selected='2026-09';renderAnalysis()`);
- assert.match(a.run("$('#paceBox').innerHTML"),/記帳完整率/);
+ assert.match(a.run("$('#paceBox').innerHTML"),/平均每日花費/);
  assert.match(a.run("$('#minimalBox').innerHTML"),/<strong>100%<\/strong>/);
  assert.match(a.run("$('#savingActions').innerHTML"),/29,500/);
  a.run("mutateState=(fn)=>{const n=L.clone(state);fn(n,n.cycles[selected]);state=n;};closeCycle();closeCycle()");

@@ -72,7 +72,7 @@ test('前端彙總：只含金額、日期與分類，標出超支日與最高�
  c.days['2026-11-15']={meals:[it(50),it(60),it(70)],other:[]};
  const s=AI.buildSummary(c,'2026-11','2026-11-28');
  assert.equal(s.period.daysElapsed,24);assert.equal(s.period.today,'2026-11-28');
- assert.equal(s.spent.other,900);assert.equal(s.recordedDays,2);
+ assert.equal(s.spent.other,900);assert.equal(s.recordedDays,undefined);
  assert.equal(s.heaviestDays[0].date,'2026-11-14');assert.match(s.heaviestDays[0].top,/娛樂 900/);
  assert.ok(s.overspentDays.some(x=>x.date==='2026-11-14'));
  assert.ok(!JSON.stringify(s).includes('私人備註'));

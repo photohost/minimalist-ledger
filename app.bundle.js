@@ -1,5 +1,5 @@
 'use strict';
-/* 日常留白 1.12.0 · 由 build.cjs 產生，請勿直接編輯。 */
+/* 日常留白 1.13.0 · 由 build.cjs 產生，請勿直接編輯。 */
 // --- core.js ---
 (function(root){
  'use strict';
@@ -170,29 +170,29 @@ const round=L.round;
  const dayRecorded=d=>!!d&&(d.meals.some(x=>x.actual!==null)||d.other.some(x=>x.actual!==null));
  const daySpent=d=>d?round(d.meals.reduce((n,x)=>n+(x.actual??0),0)+d.other.reduce((n,x)=>n+(x.actual??0),0)):0;
  function analyze(c,key){
-  const stats=L.stats({...c,key}),dates=L.dates(key),daily=dates.map(date=>({date,recorded:dayRecorded(c.days[date]),spent:Math.round(L.breakdown(c,date).reduce((n,x)=>n+x.actual,0)*100)/100}));
+  const stats=L.stats({...c,key}),dates=L.dates(key),daily=dates.map(date=>({date,spent:Math.round(L.breakdown(c,date).reduce((n,x)=>n+x.actual,0)*100)/100}));
   const categories={};for(const x of [...Object.values(c.days).flatMap(d=>d.other),...(c.undatedOther||[])])categories[x.category]=(categories[x.category]||0)+(x.actual??0);
   let cumulative=0;daily.forEach(x=>{cumulative=Math.round((cumulative+x.spent)*100)/100;x.cumulative=cumulative;});
   return {stats,daily,categories:Object.entries(categories).map(([name,spent])=>({name,spent:Math.round(spent*100)/100})).filter(x=>x.spent>0).sort((a,b)=>b.spent-a.spent),undated:[...L.fixedRows(c).filter(x=>x.date===null),...(c.undatedOther||[])].reduce((n,x)=>n+(x.actual??0),0)};
  }
  function monthDates(key){const [y,m]=key.split('-').map(Number),last=new Date(y,m,0).getDate();return Array.from({length:last},(_,i)=>`${key}-${String(i+1).padStart(2,'0')}`);}
  // 本期節奏：今日可用（剩餘預算÷剩餘天數）、依步調推估期末花費、記帳完整率、儲蓄率、零支出日。
- // 未記帳的日子是「未知」不是 0：推估時以已記帳日的平均補上。
+ // 沒有記帳的日子一律視為 0 支出（三餐未記＝沒花）：推估以已過日子的平均乘上剩餘天數。
  function pace(c,key,today){
   const dates=L.dates(key),s=L.stats({...c,key}),b=D.budgetStatus(c,key,s),inCycle=dates.includes(today),finished=today>dates.at(-1);
-  const past=dates.filter(d=>d<=today),recorded=past.filter(d=>dayRecorded(c.days[d])),future=dates.filter(d=>d>today).length;
+  const past=dates.filter(d=>d<=today),future=dates.filter(d=>d>today).length;
   const datedSpent=round(past.reduce((n,d)=>n+daySpent(c.days[d]),0)),variableSpent=round(s.buckets.meals.spent+s.buckets.other.spent);
-  const perDay=recorded.length?datedSpent/recorded.length:null,todaySpent=inCycle?daySpent(c.days[today]):0;
-  const projectedVariable=finished?variableSpent:perDay===null?null:round(variableSpent+perDay*(future+past.length-recorded.length));
+  const perDay=past.length?datedSpent/past.length:null,todaySpent=inCycle?daySpent(c.days[today]):0;
+  const projectedVariable=finished?variableSpent:perDay===null?null:round(variableSpent+perDay*future);
   const projectedTotal=projectedVariable===null?null:round(projectedVariable+Math.max(b.fixedReserve,s.buckets.fixed.spent));
   const savings=c.budgets?c.budgets.savings:c.savingTarget;
   const savingRate=!c.income?null:finished?round((c.income-s.spent)/c.income*100):projectedTotal===null?null:round((c.income-projectedTotal)/c.income*100);
   let streak=0,longest=0,noSpend=0;
-  for(const d of past){const day=c.days[d];if(dayRecorded(day)&&daySpent(day)===0){noSpend++;streak++;longest=Math.max(longest,streak);}else streak=0;}
+  for(const d of past){const day=c.days[d];if(daySpent(day)===0){noSpend++;streak++;longest=Math.max(longest,streak);}else streak=0;}
   return {days:dates.length,elapsed:past.length,daysLeft:inCycle?dates.filter(d=>d>=today).length:0,inCycle,finished,
    todaySpent,todayAllowance:inCycle&&b.remainingTotal!==null?round((b.remainingTotal+todaySpent)/dates.filter(d=>d>=today).length):null,
    pool:b.pool,variableSpent,projectedVariable,projectedOver:b.pool===null||projectedVariable===null?null:round(projectedVariable-b.pool),
-   recordedDays:recorded.length,recordRate:past.length?round(recorded.length/past.length*100):null,
+   avgDaily:perDay===null?null:round(perDay),
    savingRate,targetRate:!c.income||savings===null?null:round(savings/c.income*100),noSpendDays:noSpend,longestNoSpend:longest,
    leftover:finished&&c.income!==null?round(c.income-s.spent):null};
  }
@@ -203,12 +203,12 @@ const round=L.round;
   const subs=L.fixedRows(c).filter(x=>x.parent==='subscription'),monthly=round(subs.reduce((n,x)=>n+(x.actual??x.budget??0),0));
   return {otherSpent,want,wantShare:otherSpent?round(want/otherSpent*100):null,subscriptions:subs.length,subscriptionMonthly:monthly,subscriptionDaily:round(monthly/L.dates(key).length)};
  }
- // 最低生活成本：近三期（記帳超過半期）的三餐＋固定支出，三餐依記帳天數換算成整期；沒有歷史時改用本期預算。
+ // 最低生活成本：近三期（有記帳的期別）的三餐＋固定支出，沒記的日子視為 0 元；沒有歷史時改用本期預算。
  function minLifeCost(state,key){
   const values=[];
   for(const k of Object.keys(state.cycles).filter(k=>k<key).sort().slice(-3)){
-   const c=L.effective(state,k),ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(rec<ds.length/2)continue;
-   const s=L.stats({...c,key:k});values.push(s.buckets.meals.spent/rec*ds.length+Math.max(s.buckets.fixed.spent,s.buckets.fixed.budget??0));
+   const c=L.effective(state,k),ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(!rec)continue;
+   const s=L.stats({...c,key:k});values.push(s.buckets.meals.spent+Math.max(s.buckets.fixed.spent,s.buckets.fixed.budget??0));
   }
   if(values.length)return {value:round(values.reduce((n,x)=>n+x,0)/values.length),basis:'history',cycles:values.length};
   const b=state.cycles[key]?L.effective(state,key).budgets:null;
@@ -253,9 +253,8 @@ const round=L.round;
   const elapsed=dates.filter(d=>d<=today);
   const rows=elapsed.map(date=>{const entries=dayEntries(c,date),spent=round(entries.reduce((n,x)=>n+x.amount,0));
    const meals=round(entries.filter(x=>!x.name.startsWith('其他')).reduce((n,x)=>n+x.amount,0));
-   const recorded=!!c.days[date]&&(c.days[date].meals.some(x=>x.actual!==null)||c.days[date].other.some(x=>x.actual!==null));
    const top=entries.slice().sort((x,y)=>y.amount-x.amount)[0];
-   return {date,spent,meals,recorded,top:top?`${top.name} ${round(top.amount)}`:undefined};});
+   return {date,spent,meals,top:top?`${top.name} ${round(top.amount)}`:undefined};});
   const dayLimit=b.dailyTotalBudget,mealLimit=b.dailyMealBudget;
   const over=rows.filter(r=>(dayLimit!==null&&r.spent>Math.max(0,dayLimit)+0.000001)||(mealLimit!==null&&r.meals>mealLimit+0.000001))
    .sort((x,y)=>y.spent-x.spent).slice(0,5).map(r=>({date:r.date,spent:r.spent,top:r.top}));
@@ -269,11 +268,10 @@ const round=L.round;
    projectedSaving:s.projected,
    remainingBudget:b.remainingTotal,
    dailyAllowance:dayLimit===null?null:round(dayLimit),
-   recordedDays:rows.filter(r=>r.recorded).length,
    overspentDays:over.length?over:undefined,
    heaviestDays:heavy.length?heavy:undefined,
    categories:a.categories.slice(0,5).map(x=>({name:x.name,spent:x.spent})),
-   pace:pick({todayAllowance:p.todayAllowance,projectedSpend:p.projectedVariable,projectedOverBudget:p.projectedOver,recordRatePct:p.recordRate,savingRatePct:p.savingRate,targetSavingRatePct:p.targetRate}),
+   pace:pick({todayAllowance:p.todayAllowance,projectedSpend:p.projectedVariable,projectedOverBudget:p.projectedOver,avgDailySpend:p.avgDaily,savingRatePct:p.savingRate,targetSavingRatePct:p.targetRate}),
    minimalism:pick({wantSpent:m.want,wantSharePct:m.wantShare,noSpendDays:p.noSpendDays,longestNoSpendStreak:p.longestNoSpend,subscriptionPerDay:m.subscriptions?m.subscriptionDaily:null,minLifeCost:e?.value??null,emergencyFundMonths:e?.months??null,emergencyTargetMonths:e?e.target:null})
   });
  }
@@ -692,8 +690,7 @@ function renderAnalysis(){
  $('#spendingChart').innerHTML=`<svg viewBox="0 0 160 160" role="img" aria-label="本期支出分布：${keys.map((k,i)=>names[i]+money(s.buckets[k].spent)+'元').join('、')}"><circle cx="80" cy="80" r="52" fill="none" stroke="#e5ded2" stroke-width="18"/>${rings}<text x="80" y="75" text-anchor="middle" font-size="12">${s.spent?'本期支出':'尚無支出'}</text><text x="80" y="99" text-anchor="middle" font-size="18">${money(s.spent)}</text></svg><ul class="chart-legend">${keys.map((k,i)=>`<li><span class="color-key" style="background:${colors[i]}"></span><span>${names[i]}</span><strong>NT$ ${money(s.buckets[k].spent)}</strong><small>${s.spent?(s.buckets[k].spent/s.spent*100).toFixed(1):'0'}%</small></li>`).join('')}</ul>`;
  $('#budgetChart').innerHTML=keys.map((k,i)=>{const b=s.buckets[k],ratio=b.budget>0?b.spent/b.budget*100:null;return `<div class="budget-bar-row"><div><span>${names[i]}</span><small>${money(b.spent)} / ${money(b.budget)}</small></div><div class="budget-track"><span style="width:${ratio===null?0:Math.min(100,ratio)}%;background:${ratio>100?'#ad493d':colors[i]}"></span></div><p class="${ratio>100?'negative':'muted'}">${b.budget===null?'預算未設定':b.budget===0?(b.spent?'無配置，已有花費':'未配置'):ratio.toFixed(1)+'%'+(ratio>100?' · 已超支':'')}</p></div>`;}).join('')+`<div class="saving-plan"><span>儲蓄預算 NT$ ${money(s.savingTarget)}</span><p class="muted">本期預計可存 NT$ ${money(s.projected)}；為估計值，不代表已實際存入。</p></div>`;
  const max=Math.max(...a.daily.map(x=>x.cumulative),1),xy=i=>[20+i*280/(a.daily.length-1),124-a.daily[i].cumulative/max*100],points=a.daily.map((x,i)=>xy(i).join(',')).join(' '),today=L.iso(new Date());
- const gaps=a.daily.map((x,i)=>x.date<=today&&!x.recorded?`<circle cx="${xy(i)[0]}" cy="${xy(i)[1]}" r="2.6" fill="var(--paper)" stroke="#b9ad9d"><title>${x.date.slice(5).replace('-','/')} 未記帳</title></circle>`:'').join('');
- $('#trendChart').innerHTML=`<svg viewBox="0 0 320 160" role="img" aria-label="已指定日期的累計支出趨勢，合計 ${money(a.daily.at(-1).cumulative)} 元"><path d="M20 24V124H300" fill="none" stroke="#b9ad9d"/><polyline points="${points}" fill="none" stroke="#a15e4b" stroke-width="2.5"/>${gaps}<text x="20" y="148" font-size="12">${a.daily[0].date.slice(5).replace('-','/')}</text><text x="300" y="148" text-anchor="end" font-size="12">${a.daily.at(-1).date.slice(5).replace('-','/')}</text><text x="20" y="16" font-size="12">NT$ ${money(a.daily.at(-1).cumulative)}</text></svg><p class="muted">僅計三餐與其他；固定支出另列，不畫入每日趨勢。空心點為未記帳的日子（未知，不等於 0 元）；未指定日期的舊支出不畫入。</p>`;
+ $('#trendChart').innerHTML=`<svg viewBox="0 0 320 160" role="img" aria-label="已指定日期的累計支出趨勢，合計 ${money(a.daily.at(-1).cumulative)} 元"><path d="M20 24V124H300" fill="none" stroke="#b9ad9d"/><polyline points="${points}" fill="none" stroke="#a15e4b" stroke-width="2.5"/><text x="20" y="148" font-size="12">${a.daily[0].date.slice(5).replace('-','/')}</text><text x="300" y="148" text-anchor="end" font-size="12">${a.daily.at(-1).date.slice(5).replace('-','/')}</text><text x="20" y="16" font-size="12">NT$ ${money(a.daily.at(-1).cumulative)}</text></svg><p class="muted">僅計三餐與其他；固定支出另列，不畫入每日趨勢。未記帳的日子視為 0 元；未指定日期的舊支出不畫入。</p>`;
  $('#categoryTable').innerHTML=a.categories.length?`<table><caption>其他支出分類</caption><thead><tr><th>分類</th><th>實際金額</th></tr></thead><tbody>${a.categories.map(x=>`<tr><td>${esc(x.name)}</td><td>NT$ ${money(x.spent)}</td></tr>`).join('')}</tbody></table>`:'<p class="empty-state">尚無「其他」分類消費，記帳後即時更新。</p>';
  $('#analysisNote').textContent=`${selected} · ${s.unknown?'預算尚未設定完整；':''}僅統計實際輸入的消費，不含儲蓄。`;
  $('#analysisMonth').value=selected;
@@ -709,7 +706,7 @@ function renderPlan(){
  $('#paceBox').innerHTML=[
   card('今日可用',p.inCycle?nt(p.todayAllowance):'—',p.inCycle?(p.todayAllowance===null?'設定三餐與其他預算後計算':`剩餘預算 ÷ 剩下 ${p.daysLeft} 天（含今天）；今天已花 ${nt(p.todaySpent)}`):'不是目前這一期',p.todayAllowance!==null&&p.todaySpent>p.todayAllowance),
   card('照目前步調，期末花費',nt(p.projectedVariable),p.projectedVariable===null?'記帳後才能推估':p.projectedOver===null?'三餐與其他；預算未設定':p.projectedOver>0?`超出預算 ${nt(p.projectedOver)}，該踩煞車了`:`在預算內，還有 ${nt(-p.projectedOver)}`,p.projectedOver>0),
-  card('記帳完整率',pctText(p.recordRate),`${p.recordedDays} / ${p.elapsed} 天；未記帳不算 0 元，推估時以平均補上`),
+  card('平均每日花費',nt(p.avgDaily),`三餐＋其他，${p.elapsed} 天平均；未記帳的日子算 0 元`),
   card(p.finished?'本期儲蓄率':'預估儲蓄率',pctText(p.savingRate),p.targetRate===null?'設定收入與儲蓄預算後比較':`目標 ${pctText(p.targetRate)}`,p.savingRate!==null&&p.targetRate!==null&&p.savingRate<p.targetRate)
  ].join('');
  const basis=e.basis==='history'?`近 ${e.cycles} 期三餐＋固定支出平均`:e.basis==='budget'?'暫用本期三餐＋固定預算':'記滿半期的帳後自動計算';
@@ -1252,4 +1249,4 @@ $('#googleResolve').onclick=async()=>{if(googleBusy||!googleClient)return;if(!co
 if(window.LEDGER_GOOGLE_CONFIG)prepareGoogle().catch(e=>googleText(GoogleLedger.message(e),true));else googleText('Google 登入尚未開放，目前可先使用本機記帳。');
 
 // --- service worker ---
-if(typeof navigator!=='undefined'&&navigator.serviceWorker&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=1.12.0').catch(()=>{}));
+if(typeof navigator!=='undefined'&&navigator.serviceWorker&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=1.13.0').catch(()=>{}));
