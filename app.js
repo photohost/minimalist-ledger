@@ -164,7 +164,7 @@ function renderPlan(){
  $('#savingBox').innerHTML=[
   card('最低生活成本（每期）',nt(e.value),basis),
   card('緊急預備金',e.months===null?'—':e.months.toFixed(1)+' 個月',e.goal===null?'需要最低生活成本與目前存款':`目標 ${e.target} 個月 · ${nt(e.goal)}${e.months!==null&&e.months<e.target?`，還差 ${nt(Math.max(0,e.goal-state.savings))}`:'，已達成'}`,e.months!==null&&e.months<e.target),
-  card(dyn.dynamic?'分配比例（動態）':'分配比例',pct?`存 ${pct.savings}%`:'未設定',pct?`固定 ${pct.fixed}% · 三餐 ${pct.meals}% · 其他 ${pct.other}%${dyn.changed?`（基準 存 ${base.savings}% · 固 ${base.fixed}% · 餐 ${base.meals}% · 他 ${base.other}%）`:''}`:'在「設定」設定比例，先存再花')
+  card(dyn.dynamic?'分配比例（動態）':'分配比例',pct?`存 ${pct.savings}%`:'未設定',pct?`${plan().fixed!==null?'固定用扣款合計':`固定 ${pct.fixed}%`} · 三餐 ${pct.meals}% · 其他 ${pct.other}%${dyn.changed?`（基準 存 ${base.savings}% · 餐 ${base.meals}% · 他 ${base.other}%）`:''}`:'在「設定」設定比例，先存再花')
  ].join('');
  $('#savingActions').innerHTML=(c.closed?'<p class="muted">本期結餘已轉入目前存款。</p>':p.leftover>0?`<button type="button" id="closeCycle">把本期結餘 ${nt(p.leftover)} 加入目前存款</button>`:'')
   +(dyn.dynamic&&dyn.basis?`<p class="muted">動態調整依據 ${dyn.basis} 這一期：${dyn.notes.map(esc).join('；')}。</p>`:dyn.dynamic?'<p class="muted">動態分配從 2026-12 起：上一期要有收入與四類預算，才會依儲蓄進度與預算消耗調整。</p>':'')
