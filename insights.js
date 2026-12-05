@@ -60,10 +60,56 @@
   if(['fixed','meals','other','savings'].reduce((n,k)=>n+pct[k],0)===100)out.savings+=income-out.fixed-out.meals-out.other-out.savings;
   return out;
  }
+
+ // 動態分配：每期依「上一期」的儲蓄進度與各類預算消耗占比，微調下一期的分配比例。
+ // 預設從 2026-12（12/5 起的這一期）開始；每期最多搬動 3 個百分點，合計比例不變。
+ const DYNAMIC_SINCE='2026-12',BUCKET_NAME={fixed:'固定支出',meals:'三餐',other:'其他'};
+ const dynamicSetting=state=>state.dynamic||{enabled:true,since:DYNAMIC_SINCE};
+ const shiftKey=(key,n)=>{const [y,m]=key.split('-').map(Number),d=new Date(y,m-1+n,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;};
+ function cycleResult(state,key){
+  const raw=state.cycles[key];if(!raw)return null;
+  const c=L.effective(state,key);if(!c.income||c.income<=0||!c.budgets||c.budgets.savings===null)return null;
+  const s=L.stats({...c,key});return {income:c.income,savings:c.budgets.savings,leftover:round(c.income-s.spent),buckets:s.buckets};
+ }
+ function adjustAllocation(pct,res){
+  const out={...pct},notes=[],pts=v=>v/res.income*100,need={};let pool=0;
+  for(const k of ['other','meals','fixed']){
+   const b=res.buckets[k];if(!b||b.budget===null||b.budget<=0)continue;
+   if(b.spent<=b.budget*0.85){
+    const rel=Math.min(3,Math.floor(pts(b.budget-b.spent)/2),out[k]-Math.ceil(pts(b.spent)));
+    if(rel>0){out[k]-=rel;pool+=rel;notes.push(`${BUCKET_NAME[k]}上期只用了預算的 ${Math.round(b.spent/b.budget*100)}%，比例調降 ${rel}%`);}
+   }else if(b.spent>b.budget){
+    need[k]=Math.min(3,Math.ceil(pts(b.spent-b.budget)));notes.push(`${BUCKET_NAME[k]}上期超出預算 ${Math.round((b.spent/b.budget-1)*100)}%`);
+   }
+  }
+  const behind=res.leftover<res.savings;let surplus=behind?0:Math.max(0,Math.floor(pts(res.leftover-res.savings)));
+  for(const k of Object.keys(need)){
+   const fromPool=Math.min(need[k],pool);out[k]+=fromPool;pool-=fromPool;
+   const fromSavings=Math.min(need[k]-fromPool,surplus,3,out.savings);out[k]+=fromSavings;out.savings-=fromSavings;surplus-=fromSavings;
+   if(fromPool+fromSavings>0)notes.push(`${BUCKET_NAME[k]}比例調升 ${fromPool+fromSavings}%`);
+   else notes.push(`${BUCKET_NAME[k]}沒有可挪的餘裕，比例不變，請先控制花費`);
+  }
+  if(pool>0){out.savings+=pool;notes.push(`釋出的 ${pool}% 全數加到儲蓄`);}
+  notes.push(behind?`上期儲蓄 ${Math.round(res.leftover).toLocaleString('en-US')} 低於目標 ${Math.round(res.savings).toLocaleString('en-US')}`:'上期儲蓄達標');
+  return {pct:out,notes};
+ }
+ function dynamicAllocation(state,key){
+  const base=state.allocation,set=dynamicSetting(state);
+  if(!base)return {pct:null,dynamic:false,notes:[],basis:null};
+  if(!set.enabled||key<set.since)return {pct:{...base},dynamic:false,notes:[],basis:null};
+  let pct={...base},notes=[],basis=null;
+  const span=Math.min(60,Math.max(0,(Number(key.slice(0,4))-Number(set.since.slice(0,4)))*12+Number(key.slice(5))-Number(set.since.slice(5))));
+  for(let i=0;i<=span;i++){
+   const k=shiftKey(set.since,i),prev=shiftKey(k,-1),res=cycleResult(state,prev);
+   if(!res){notes=[];basis=null;continue;}
+   const r=adjustAllocation(pct,res);pct=r.pct;notes=r.notes;basis=prev;
+  }
+  return {pct,dynamic:true,notes,basis,changed:['fixed','meals','other','savings'].some(k=>pct[k]!==base[k])};
+ }
  function wishes(state,now=Date.now()){
   const list=state.wishlist||[];
   return {waiting:list.filter(w=>w.status==='waiting').map(w=>({...w,ready:now-w.addedAt>=WISH_WAIT,hoursLeft:Math.max(0,Math.ceil((w.addedAt+WISH_WAIT-now)/3600000))})),
    decided:list.filter(w=>w.status!=='waiting').sort((a,b)=>b.addedAt-a.addedAt).slice(0,5),saved:round(list.filter(w=>w.status==='skipped').reduce((n,w)=>n+w.price,0))};
  }
- const api={analyze,monthDates,pace,minimal,minLifeCost,emergency,allocate,wishes,WISH_WAIT};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.LedgerInsights=api;
+ const api={analyze,monthDates,pace,minimal,minLifeCost,emergency,allocate,wishes,WISH_WAIT,dynamicAllocation,adjustAllocation,dynamicSetting};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.LedgerInsights=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

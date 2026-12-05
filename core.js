@@ -52,6 +52,7 @@
   if(!s||s.version!==1||!validMoney(s.savings)||!s.cycles||typeof s.cycles!=='object'||Array.isArray(s.cycles))fail();
   const check=x=>{if(!x||!validMoney(x.budget)||!validMoney(x.actual)||typeof x.done!=='boolean'||(x.done&&x.actual===null))fail();};
   if(s.allocation!==undefined&&(!s.allocation||typeof s.allocation!=='object'||Array.isArray(s.allocation)||budgetKeys.some(k=>!Number.isInteger(s.allocation[k])||s.allocation[k]<0||s.allocation[k]>100)||budgetKeys.reduce((n,k)=>n+s.allocation[k],0)>100))fail();
+  if(s.dynamic!==undefined&&(!s.dynamic||typeof s.dynamic!=='object'||Array.isArray(s.dynamic)||typeof s.dynamic.enabled!=='boolean'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(s.dynamic.since||'')))fail();
   if(s.emergencyMonths!==undefined&&!(Number.isInteger(s.emergencyMonths)&&s.emergencyMonths>=1&&s.emergencyMonths<=36))fail();
   if(s.wishlist!==undefined){if(!Array.isArray(s.wishlist)||s.wishlist.length>100)fail();const wishIds=new Set();s.wishlist.forEach(w=>{if(!w||typeof w.id!=='string'||!w.id||w.id.length>40||wishIds.has(w.id)||typeof w.name!=='string'||!w.name||w.name.length>80||!validMoney(w.price,false)||!Number.isFinite(w.addedAt)||!['waiting','bought','skipped'].includes(w.status))fail();wishIds.add(w.id);});}
   const extra=x=>{if(x.want!==undefined&&typeof x.want!=='boolean')fail();};

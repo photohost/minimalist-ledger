@@ -158,14 +158,17 @@ function renderPlan(){
   card(p.finished?'本期儲蓄率':'預估儲蓄率',pctText(p.savingRate),p.targetRate===null?'設定收入與儲蓄預算後比較':`目標 ${pctText(p.targetRate)}`,p.savingRate!==null&&p.targetRate!==null&&p.savingRate<p.targetRate)
  ].join('');
  const basis=e.basis==='history'?`近 ${e.cycles} 期三餐＋固定支出平均`:e.basis==='budget'?'暫用本期三餐＋固定預算':'記滿半期的帳後自動計算';
- const pct=state.allocation;
+ const dyn=I.dynamicAllocation(state,selected),pct=dyn.pct,base=state.allocation;
  $('#savingBox').innerHTML=[
   card('最低生活成本（每期）',nt(e.value),basis),
   card('緊急預備金',e.months===null?'—':e.months.toFixed(1)+' 個月',e.goal===null?'需要最低生活成本與目前存款':`目標 ${e.target} 個月 · ${nt(e.goal)}${e.months!==null&&e.months<e.target?`，還差 ${nt(Math.max(0,e.goal-state.savings))}`:'，已達成'}`,e.months!==null&&e.months<e.target),
-  card('分配比例',pct?`存 ${pct.savings}%`:'未設定',pct?`固定 ${pct.fixed}% · 三餐 ${pct.meals}% · 其他 ${pct.other}%`:'在「設定」設定比例，先存再花')
+  card(dyn.dynamic?'分配比例（動態）':'分配比例',pct?`存 ${pct.savings}%`:'未設定',pct?`固定 ${pct.fixed}% · 三餐 ${pct.meals}% · 其他 ${pct.other}%${dyn.changed?`（基準 存 ${base.savings}% · 固 ${base.fixed}% · 餐 ${base.meals}% · 他 ${base.other}%）`:''}`:'在「設定」設定比例，先存再花')
  ].join('');
- $('#savingActions').innerHTML=c.closed?'<p class="muted">本期結餘已轉入目前存款。</p>':p.leftover>0?`<button type="button" id="closeCycle">把本期結餘 ${nt(p.leftover)} 加入目前存款</button>`:'';
+ $('#savingActions').innerHTML=(c.closed?'<p class="muted">本期結餘已轉入目前存款。</p>':p.leftover>0?`<button type="button" id="closeCycle">把本期結餘 ${nt(p.leftover)} 加入目前存款</button>`:'')
+  +(dyn.dynamic&&dyn.basis?`<p class="muted">動態調整依據 ${dyn.basis} 這一期：${dyn.notes.map(esc).join('；')}。</p>`:dyn.dynamic?'<p class="muted">動態分配從 2026-12 起：上一期要有收入與四類預算，才會依儲蓄進度與預算消耗調整。</p>':'')
+  +(pct&&c.income!==null?`<button type="button" id="applyAllocation">依${dyn.dynamic?'動態':''}比例填入本期預算</button>`:'');
  if($('#closeCycle'))$('#closeCycle').onclick=closeCycle;
+ if($('#applyAllocation'))$('#applyAllocation').onclick=()=>mutateState((s,cc)=>{const d=I.dynamicAllocation(s,selected);cc.budgets=I.allocate(cc.income,d.pct);cc.savingTarget=cc.budgets.savings;});
  $('#minimalBox').innerHTML=[
   card('「想要」佔其他',pctText(m.wantShare),m.otherSpent?`想要 ${nt(m.want)} / 其他 ${nt(m.otherSpent)}；記「其他」時可勾選`:'尚無「其他」花費'),
   card('零支出日',p.noSpendDays+' 天',`最長連續 ${p.longestNoSpend} 天`),
@@ -184,12 +187,12 @@ $('#wishAdd').onclick=()=>show('加入冷靜清單',`<label>想買的東西<inpu
  s.wishlist=[...(s.wishlist||[]),{id:'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,price,addedAt:Date.now(),status:'waiting'}];
  if(s.wishlist.length>100)s.wishlist=s.wishlist.filter(x=>x.status==='waiting').concat(s.wishlist.filter(x=>x.status!=='waiting').slice(-(100-s.wishlist.filter(x=>x.status==='waiting').length)));});
 function editAllocation(){const p=state.allocation||{fixed:35,meals:25,other:15,savings:25},field=(label,id,v,max)=>`<label>${label}<input type="number" inputmode="numeric" id="${id}" min="1" max="${max}" step="1" value="${v}"></label>`;
- show('比例分配與預備金目標',`<p class="hint">先決定要存多少，剩下的才分給生活。比例由你決定，以下預設只是起點，不是理財建議。</p><div class="fields">${field('儲蓄 %','ps',p.savings,100)}${field('固定支出 %','pf',p.fixed,100)}${field('三餐 %','pm',p.meals,100)}${field('其他 %','po',p.other,100)}</div>${field('緊急預備金目標（幾個月的最低生活成本）','pe',state.emergencyMonths??6,36)}<label class="want-toggle"><input type="checkbox" id="papply"${cycle().income!==null?' checked':''}>儲存後依比例填入 ${selected} 這一期的四類預算（需已填收入）</label>`,(c,s)=>{
+ show('比例分配與預備金目標',`<p class="hint">先決定要存多少，剩下的才分給生活。比例由你決定，以下預設只是起點，不是理財建議。</p><div class="fields">${field('儲蓄 %','ps',p.savings,100)}${field('固定支出 %','pf',p.fixed,100)}${field('三餐 %','pm',p.meals,100)}${field('其他 %','po',p.other,100)}</div>${field('緊急預備金目標（幾個月的最低生活成本）','pe',state.emergencyMonths??6,36)}<label class="want-toggle"><input type="checkbox" id="pdyn"${I.dynamicSetting(state).enabled?' checked':''}>每期依儲蓄進度與預算消耗動態調整比例（從 ${I.dynamicSetting(state).since} 起，每期最多挪 3%）</label><label class="want-toggle"><input type="checkbox" id="papply"${cycle().income!==null?' checked':''}>儲存後依比例填入 ${selected} 這一期的四類預算（需已填收入）</label>`,(c,s)=>{
   const n=id=>{const v=Number($('#'+id).value);if(!Number.isInteger(v)||v<0)throw Error('比例請填 0 以上的整數。');return v;};
   const pct={savings:n('ps'),fixed:n('pf'),meals:n('pm'),other:n('po')},sum=pct.savings+pct.fixed+pct.meals+pct.other,months=Number($('#pe').value);
   if(sum>100)throw Error(`比例合計 ${sum}%，不能超過 100%。`);if(!Number.isInteger(months)||months<1||months>36)throw Error('預備金目標請填 1 到 36 個月。');
-  s.allocation=pct;s.emergencyMonths=months;
-  if($('#papply').checked){if(c.income===null)throw Error('請先在「設定四類預算與收入」填入本期收入。');c.budgets=I.allocate(c.income,pct);c.savingTarget=c.budgets.savings;}
+  s.allocation=pct;s.emergencyMonths=months;s.dynamic={enabled:$('#pdyn').checked,since:I.dynamicSetting(state).since};
+  if($('#papply').checked){if(c.income===null)throw Error('請先在「設定四類預算與收入」填入本期收入。');c.budgets=I.allocate(c.income,I.dynamicAllocation(s,selected).pct);c.savingTarget=c.budgets.savings;}
  });}
 $('#allocationEdit').onclick=editAllocation;
 // 小光點評：只送彙總（金額、日期、分類），結果只存在這個瀏覽器。
