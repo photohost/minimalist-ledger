@@ -13,8 +13,28 @@
  const defaults=()=>({income:null,savingTarget:null,budgets:{meals:null,other:null,fixed:null,savings:null},fixed:[fixedItem('rent','房租','房租'),{...fixedItem('subscription','訂閱','其他'),items:[]}],days:{}});
  const initial=()=>({version:1,savings:null,cycles:{}});
  function day(c,date){return c.days[date]||(c.days[date]={meals:[item(),item(),item()],other:[]});}
- function fixedRows(c){return c.fixed.flatMap(x=>x.id==='subscription'&&Array.isArray(x.items)&&x.items.length?x.items.map(y=>({...y,category:'其他',parent:'subscription'})):[x]);}
- function fixedTotal(x){const rows=x.id==='subscription'&&x.items?.length?x.items:[x];return {budget:rows.some(y=>y.budget!==null)?rows.reduce((n,y)=>n+(y.budget??0),0):null,actual:rows.some(y=>y.actual!==null)?rows.reduce((n,y)=>n+(y.actual??0),0):null,done:rows.every(y=>y.done),count:x.items?.length||0};}
+ function fixedRows(c){return c.fixed.flatMap(x=>Array.isArray(x.items)&&x.items.length?x.items.map(y=>({...y,category:y.category??(x.id==='subscription'?'其他':x.category),parent:x.id})):[x]);}
+ // 定期扣款：範本跨期共用（state.recurring），每期只存調整（c.recurring：本期金額、本期不扣）。
+ // 從 state.recurringSince 這一期起，固定支出改由範本推導；更早的期別保留原本逐期記錄的資料。
+ const recurringGroups=[{id:'rent',name:'房租',category:'房租'},{id:'utility',name:'水電雜費',category:'水電網路'},{id:'subscription',name:'訂閱',category:'其他'}];
+ function debitDate(key,day){const [y,m]=key.split('-').map(Number),month=day>=5?m-1:m,last=new Date(y,month+1,0).getDate();return iso(new Date(y,month,Math.min(day,last)));}
+ function activeRecurring(state,key){return (state.recurring||[]).filter(x=>x.since<=key&&(!x.end||x.end>=key));}
+ function usesRecurring(state,key){return !!state.recurringSince&&key>=state.recurringSince;}
+ function recurringItems(state,key,today=iso(new Date())){
+  const c=state.cycles[key],overrides=c?.recurring||{};
+  return activeRecurring(state,key).filter(x=>!overrides[x.id]?.skip).map(x=>{const date=debitDate(key,x.day),amount=overrides[x.id]?.amount??x.amount,paid=date<=today,group=recurringGroups.find(g=>g.id===x.group);
+   return {id:x.id,name:x.name,group:x.group,category:group.category,day:x.day,date,budget:amount,actual:paid?amount:null,done:paid,adjusted:overrides[x.id]?.amount!=null};});
+ }
+ // 計算用的週期：套用定期扣款；固定支出預算留空時，以範本合計補上。不會寫回儲存資料。
+ function effective(state,key,today=iso(new Date())){
+  const c=state.cycles[key]||defaults();
+  if(!usesRecurring(state,key))return c;
+  const items=recurringItems(state,key,today);
+  const fixed=recurringGroups.map(g=>({id:g.id,name:g.name,category:g.category,...item(),date:null,items:items.filter(x=>x.group===g.id)}));
+  const total=round(items.reduce((n,x)=>n+x.budget,0)),budgets=c.budgets?{...c.budgets,fixed:c.budgets.fixed??total}:{meals:null,other:null,fixed:total,savings:c.savingTarget};
+  return {...c,fixed,budgets};
+ }
+ function fixedTotal(x){const rows=Array.isArray(x.items)&&x.items.length?x.items:[x];return {budget:rows.some(y=>y.budget!==null)?rows.reduce((n,y)=>n+(y.budget??0),0):null,actual:rows.some(y=>y.actual!==null)?rows.reduce((n,y)=>n+(y.actual??0),0):null,done:rows.every(y=>y.done),count:x.items?.length||0};}
  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
  function stats(c){
   const groups={meals:[],other:[...(c.undatedOther||[])],fixed:fixedRows(c)};Object.values(c.days).forEach(d=>{groups.meals.push(...d.meals);groups.other.push(...d.other);});
@@ -35,9 +55,13 @@
   if(s.emergencyMonths!==undefined&&!(Number.isInteger(s.emergencyMonths)&&s.emergencyMonths>=1&&s.emergencyMonths<=36))fail();
   if(s.wishlist!==undefined){if(!Array.isArray(s.wishlist)||s.wishlist.length>100)fail();const wishIds=new Set();s.wishlist.forEach(w=>{if(!w||typeof w.id!=='string'||!w.id||w.id.length>40||wishIds.has(w.id)||typeof w.name!=='string'||!w.name||w.name.length>80||!validMoney(w.price,false)||!Number.isFinite(w.addedAt)||!['waiting','bought','skipped'].includes(w.status))fail();wishIds.add(w.id);});}
   const extra=x=>{if(x.want!==undefined&&typeof x.want!=='boolean')fail();};
+  const keyOk=k=>typeof k==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(k);
+  if(s.recurringSince!==undefined&&!keyOk(s.recurringSince))fail();
+  if(s.recurring!==undefined){if(!Array.isArray(s.recurring)||s.recurring.length>200)fail();const rIds=new Set();s.recurring.forEach(x=>{if(!x||typeof x.id!=='string'||!x.id||x.id.length>40||rIds.has(x.id)||!recurringGroups.some(g=>g.id===x.group)||typeof x.name!=='string'||!x.name.trim()||x.name.length>40||!validMoney(x.amount,false)||!Number.isInteger(x.day)||x.day<1||x.day>31||!keyOk(x.since)||(x.end!==undefined&&(!keyOk(x.end)||x.end<x.since)))fail();rIds.add(x.id);});}
   for(const [key,c] of Object.entries(s.cycles)){
    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||+key.slice(0,4)<1900||+key.slice(0,4)>2200||!c||!validMoney(c.income)||!validMoney(c.savingTarget)||!Array.isArray(c.fixed)||c.fixed.length>100||!c.days||typeof c.days!=='object'||Array.isArray(c.days))fail();
    if(c.closed!==undefined&&typeof c.closed!=='boolean')fail();
+   if(c.recurring!==undefined){if(!c.recurring||typeof c.recurring!=='object'||Array.isArray(c.recurring)||Object.keys(c.recurring).length>200)fail();for(const v of Object.values(c.recurring))if(!v||typeof v!=='object'||!validMoney(v.amount??null)||(v.skip!==undefined&&typeof v.skip!=='boolean'))fail();}
    if(c.budgets!==undefined&&(!c.budgets||Array.isArray(c.budgets)||budgetKeys.some(k=>!validMoney(c.budgets[k]))))fail();
    if(c.undatedOther!==undefined){if(!Array.isArray(c.undatedOther)||c.undatedOther.length>100)fail();c.undatedOther.forEach(x=>{check(x);extra(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
    const allowed=new Set(dates(key)),ids=new Set();
@@ -95,6 +119,6 @@
   if(total%denominator!==0n)throw Error('算式結果有餘數，請調整為整元後再儲存。');
   return Number(total/denominator);
  }
- const api={round,categories,dailyCategories,mealNames,budgetKeys,clone,iso,cycleKey,dates,defaults,initial,item,day,stats,validate,validMoney,fixedRows,fixedTotal,migrate,breakdown,normalizeAmount,calculateAmount};
+ const api={round,categories,dailyCategories,mealNames,budgetKeys,clone,iso,cycleKey,dates,defaults,initial,item,day,stats,validate,validMoney,recurringGroups,debitDate,activeRecurring,usesRecurring,recurringItems,effective,fixedRows,fixedTotal,migrate,breakdown,normalizeAmount,calculateAmount};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Ledger=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -43,11 +43,11 @@
  function minLifeCost(state,key){
   const values=[];
   for(const k of Object.keys(state.cycles).filter(k=>k<key).sort().slice(-3)){
-   const c=state.cycles[k],ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(rec<ds.length/2)continue;
+   const c=L.effective(state,k),ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(rec<ds.length/2)continue;
    const s=L.stats({...c,key:k});values.push(s.buckets.meals.spent/rec*ds.length+Math.max(s.buckets.fixed.spent,s.buckets.fixed.budget??0));
   }
   if(values.length)return {value:round(values.reduce((n,x)=>n+x,0)/values.length),basis:'history',cycles:values.length};
-  const b=state.cycles[key]?.budgets;
+  const b=state.cycles[key]?L.effective(state,key).budgets:null;
   return b&&b.meals!==null&&b.fixed!==null?{value:round(b.meals+b.fixed),basis:'budget',cycles:0}:{value:null,basis:null,cycles:0};
  }
  function emergency(state,key){

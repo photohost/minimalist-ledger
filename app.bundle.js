@@ -1,5 +1,5 @@
 'use strict';
-/* 日常留白 1.11.0 · 由 build.cjs 產生，請勿直接編輯。 */
+/* 日常留白 1.12.0 · 由 build.cjs 產生，請勿直接編輯。 */
 // --- core.js ---
 (function(root){
  'use strict';
@@ -16,8 +16,28 @@
  const defaults=()=>({income:null,savingTarget:null,budgets:{meals:null,other:null,fixed:null,savings:null},fixed:[fixedItem('rent','房租','房租'),{...fixedItem('subscription','訂閱','其他'),items:[]}],days:{}});
  const initial=()=>({version:1,savings:null,cycles:{}});
  function day(c,date){return c.days[date]||(c.days[date]={meals:[item(),item(),item()],other:[]});}
- function fixedRows(c){return c.fixed.flatMap(x=>x.id==='subscription'&&Array.isArray(x.items)&&x.items.length?x.items.map(y=>({...y,category:'其他',parent:'subscription'})):[x]);}
- function fixedTotal(x){const rows=x.id==='subscription'&&x.items?.length?x.items:[x];return {budget:rows.some(y=>y.budget!==null)?rows.reduce((n,y)=>n+(y.budget??0),0):null,actual:rows.some(y=>y.actual!==null)?rows.reduce((n,y)=>n+(y.actual??0),0):null,done:rows.every(y=>y.done),count:x.items?.length||0};}
+ function fixedRows(c){return c.fixed.flatMap(x=>Array.isArray(x.items)&&x.items.length?x.items.map(y=>({...y,category:y.category??(x.id==='subscription'?'其他':x.category),parent:x.id})):[x]);}
+ // 定期扣款：範本跨期共用（state.recurring），每期只存調整（c.recurring：本期金額、本期不扣）。
+ // 從 state.recurringSince 這一期起，固定支出改由範本推導；更早的期別保留原本逐期記錄的資料。
+ const recurringGroups=[{id:'rent',name:'房租',category:'房租'},{id:'utility',name:'水電雜費',category:'水電網路'},{id:'subscription',name:'訂閱',category:'其他'}];
+ function debitDate(key,day){const [y,m]=key.split('-').map(Number),month=day>=5?m-1:m,last=new Date(y,month+1,0).getDate();return iso(new Date(y,month,Math.min(day,last)));}
+ function activeRecurring(state,key){return (state.recurring||[]).filter(x=>x.since<=key&&(!x.end||x.end>=key));}
+ function usesRecurring(state,key){return !!state.recurringSince&&key>=state.recurringSince;}
+ function recurringItems(state,key,today=iso(new Date())){
+  const c=state.cycles[key],overrides=c?.recurring||{};
+  return activeRecurring(state,key).filter(x=>!overrides[x.id]?.skip).map(x=>{const date=debitDate(key,x.day),amount=overrides[x.id]?.amount??x.amount,paid=date<=today,group=recurringGroups.find(g=>g.id===x.group);
+   return {id:x.id,name:x.name,group:x.group,category:group.category,day:x.day,date,budget:amount,actual:paid?amount:null,done:paid,adjusted:overrides[x.id]?.amount!=null};});
+ }
+ // 計算用的週期：套用定期扣款；固定支出預算留空時，以範本合計補上。不會寫回儲存資料。
+ function effective(state,key,today=iso(new Date())){
+  const c=state.cycles[key]||defaults();
+  if(!usesRecurring(state,key))return c;
+  const items=recurringItems(state,key,today);
+  const fixed=recurringGroups.map(g=>({id:g.id,name:g.name,category:g.category,...item(),date:null,items:items.filter(x=>x.group===g.id)}));
+  const total=round(items.reduce((n,x)=>n+x.budget,0)),budgets=c.budgets?{...c.budgets,fixed:c.budgets.fixed??total}:{meals:null,other:null,fixed:total,savings:c.savingTarget};
+  return {...c,fixed,budgets};
+ }
+ function fixedTotal(x){const rows=Array.isArray(x.items)&&x.items.length?x.items:[x];return {budget:rows.some(y=>y.budget!==null)?rows.reduce((n,y)=>n+(y.budget??0),0):null,actual:rows.some(y=>y.actual!==null)?rows.reduce((n,y)=>n+(y.actual??0),0):null,done:rows.every(y=>y.done),count:x.items?.length||0};}
  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
  function stats(c){
   const groups={meals:[],other:[...(c.undatedOther||[])],fixed:fixedRows(c)};Object.values(c.days).forEach(d=>{groups.meals.push(...d.meals);groups.other.push(...d.other);});
@@ -38,9 +58,13 @@
   if(s.emergencyMonths!==undefined&&!(Number.isInteger(s.emergencyMonths)&&s.emergencyMonths>=1&&s.emergencyMonths<=36))fail();
   if(s.wishlist!==undefined){if(!Array.isArray(s.wishlist)||s.wishlist.length>100)fail();const wishIds=new Set();s.wishlist.forEach(w=>{if(!w||typeof w.id!=='string'||!w.id||w.id.length>40||wishIds.has(w.id)||typeof w.name!=='string'||!w.name||w.name.length>80||!validMoney(w.price,false)||!Number.isFinite(w.addedAt)||!['waiting','bought','skipped'].includes(w.status))fail();wishIds.add(w.id);});}
   const extra=x=>{if(x.want!==undefined&&typeof x.want!=='boolean')fail();};
+  const keyOk=k=>typeof k==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(k);
+  if(s.recurringSince!==undefined&&!keyOk(s.recurringSince))fail();
+  if(s.recurring!==undefined){if(!Array.isArray(s.recurring)||s.recurring.length>200)fail();const rIds=new Set();s.recurring.forEach(x=>{if(!x||typeof x.id!=='string'||!x.id||x.id.length>40||rIds.has(x.id)||!recurringGroups.some(g=>g.id===x.group)||typeof x.name!=='string'||!x.name.trim()||x.name.length>40||!validMoney(x.amount,false)||!Number.isInteger(x.day)||x.day<1||x.day>31||!keyOk(x.since)||(x.end!==undefined&&(!keyOk(x.end)||x.end<x.since)))fail();rIds.add(x.id);});}
   for(const [key,c] of Object.entries(s.cycles)){
    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||+key.slice(0,4)<1900||+key.slice(0,4)>2200||!c||!validMoney(c.income)||!validMoney(c.savingTarget)||!Array.isArray(c.fixed)||c.fixed.length>100||!c.days||typeof c.days!=='object'||Array.isArray(c.days))fail();
    if(c.closed!==undefined&&typeof c.closed!=='boolean')fail();
+   if(c.recurring!==undefined){if(!c.recurring||typeof c.recurring!=='object'||Array.isArray(c.recurring)||Object.keys(c.recurring).length>200)fail();for(const v of Object.values(c.recurring))if(!v||typeof v!=='object'||!validMoney(v.amount??null)||(v.skip!==undefined&&typeof v.skip!=='boolean'))fail();}
    if(c.budgets!==undefined&&(!c.budgets||Array.isArray(c.budgets)||budgetKeys.some(k=>!validMoney(c.budgets[k]))))fail();
    if(c.undatedOther!==undefined){if(!Array.isArray(c.undatedOther)||c.undatedOther.length>100)fail();c.undatedOther.forEach(x=>{check(x);extra(x);if(!categories.includes(x.category)||typeof x.note!=='string'||x.note.length>200)fail();});}
    const allowed=new Set(dates(key)),ids=new Set();
@@ -98,7 +122,7 @@
   if(total%denominator!==0n)throw Error('算式結果有餘數，請調整為整元後再儲存。');
   return Number(total/denominator);
  }
- const api={round,categories,dailyCategories,mealNames,budgetKeys,clone,iso,cycleKey,dates,defaults,initial,item,day,stats,validate,validMoney,fixedRows,fixedTotal,migrate,breakdown,normalizeAmount,calculateAmount};
+ const api={round,categories,dailyCategories,mealNames,budgetKeys,clone,iso,cycleKey,dates,defaults,initial,item,day,stats,validate,validMoney,recurringGroups,debitDate,activeRecurring,usesRecurring,recurringItems,effective,fixedRows,fixedTotal,migrate,breakdown,normalizeAmount,calculateAmount};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Ledger=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
@@ -183,11 +207,11 @@ const round=L.round;
  function minLifeCost(state,key){
   const values=[];
   for(const k of Object.keys(state.cycles).filter(k=>k<key).sort().slice(-3)){
-   const c=state.cycles[k],ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(rec<ds.length/2)continue;
+   const c=L.effective(state,k),ds=L.dates(k),rec=ds.filter(d=>dayRecorded(c.days[d])).length;if(rec<ds.length/2)continue;
    const s=L.stats({...c,key:k});values.push(s.buckets.meals.spent/rec*ds.length+Math.max(s.buckets.fixed.spent,s.buckets.fixed.budget??0));
   }
   if(values.length)return {value:round(values.reduce((n,x)=>n+x,0)/values.length),basis:'history',cycles:values.length};
-  const b=state.cycles[key]?.budgets;
+  const b=state.cycles[key]?L.effective(state,key).budgets:null;
   return b&&b.meals!==null&&b.fixed!==null?{value:round(b.meals+b.fixed),basis:'budget',cycles:0}:{value:null,basis:null,cycles:0};
  }
  function emergency(state,key){
@@ -609,7 +633,8 @@ function syncBadge(phase=''){
 }
 function toast(s){$('#notice').textContent=s;$('#notice').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#notice').hidden=true,6000);toast.timer?.unref?.();}
 try{raw=ledgerStorage.getItem(KEY);if(raw!==null)state=L.migrate(JSON.parse(raw));}catch(e){blocked=true;$('#saveStatus').textContent='無法讀取資料：請先匯出原始資料，或匯入有效備份';}
-function cycle(){return state.cycles[selected]||L.defaults();}
+function cycle(){return L.effective(state,selected,L.iso(new Date()));}
+function rawCycle(){return state.cycles[selected]||L.defaults();}
 function commit(candidate,fromCloud=false){
  if(accountSwitching)throw Error("正在切換帳號，請稍候再記帳。");
  if(blocked)throw Error('目前儲存不可用，請先匯出原始資料並匯入有效備份。');
@@ -647,7 +672,7 @@ function renderSettings(){
  const c=cycle(),s=L.stats({...c,key:selected}),ds=L.dates(selected);
  $('#settingsPeriod').textContent=`${selected.slice(0,4)} 年 ${Number(selected.slice(5))} 月 · ${ds[0].slice(5).replace('-','/')} 至 ${ds.at(-1).slice(5).replace('-','/')}`;
  $('#settingsMonth').value=selected;
- $('#fixed').innerHTML=c.fixed.map(x=>{const t=L.fixedTotal(x);return `<button class="fixed-card" data-fixed="${esc(x.id)}"><strong>${x.name}</strong><span>${x.id==='subscription'?t.count+' 筆訂閱 · ':''}每期金額 ${t.budget===null?'未設定':'NT$'+money(t.budget)}　實際 ${t.actual===null?'未填':'NT$'+money(t.actual)}</span></button>`;}).join('');
+ renderFixed(c);
  $('#budgetSummary').textContent=c.budgets?`支出預算 NT$${money(s.budget)} · 儲蓄 NT$${money(s.savingTarget)} · ${s.unknown?'尚有預算未設定':'配置合計 NT$'+money(s.allocation)}`:'目前沿用舊明細預算，請設定四類預算。';
  $('#budgetSummary').classList.toggle('negative',c.income!==null&&s.allocation>c.income);
  if(c.income!==null&&s.allocation>c.income)$('#budgetSummary').textContent+=' · 配置超過收入 NT$'+money(s.allocation-c.income);
@@ -840,8 +865,53 @@ function editOther(date){const c=cycle(),rows=c.days[date]?.other||[];show(date+
  $('#addRow').onclick=()=>$('#rows').insertAdjacentHTML('beforeend',detailRow());
  $('#rows').onclick=e=>{if(e.target.classList.contains('remove'))e.target.closest('.detail-row').remove();};
 }
+const prevKey=key=>{const [y,m]=key.split('-').map(Number),d=new Date(y,m-2,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;};
+const legacyFixed=c=>L.fixedRows(c).filter(x=>x.budget!==null||x.actual!==null);
+function renderFixed(c){
+ if(!L.usesRecurring(state,selected)&&state.recurringSince){
+  $('#fixed').innerHTML='<p class="muted">這一期在啟用每月自動扣款之前，以下為當期逐筆記錄。</p>'+c.fixed.map(x=>{const t=L.fixedTotal(x);return `<button class="fixed-card" data-fixed="${esc(x.id)}"><strong>${x.name}</strong><span>${x.id==='subscription'?t.count+' 筆訂閱 · ':''}每期金額 ${t.budget===null?'未設定':'NT$'+money(t.budget)}　實際 ${t.actual===null?'未填':'NT$'+money(t.actual)}</span></button>`;}).join('');return;}
+ const today=L.iso(new Date()),items=L.recurringItems(state,selected,today),overrides=state.cycles[selected]?.recurring||{},legacy=state.recurringSince?[]:legacyFixed(rawCycle());
+ $('#fixed').innerHTML=(legacy.length?`<div class="recurring-migrate"><p class="muted">這一期已有 ${legacy.length} 筆逐期記錄的房租／訂閱。轉成每月自動扣款後，之後每一期都會自動帶入。</p><button type="button" id="recurringMigrate">轉成每月自動扣款</button></div>`:'')+L.recurringGroups.map(g=>{
+  const list=L.activeRecurring(state,selected).filter(x=>x.group===g.id);
+  return `<div class="recurring-group"><h4>${g.name}</h4>${list.map(x=>{const row=items.find(y=>y.id===x.id),o=overrides[x.id]||{},date=L.debitDate(selected,x.day).slice(5).replace('-','/');
+   const status=o.skip?'本期不扣':row.done?`已於 ${date} 扣款`:`${date} 將扣款`;
+   return `<button type="button" class="fixed-card${o.skip?' skipped':''}" data-recurring="${esc(x.id)}"><strong>${esc(x.name)}</strong><span>每月 ${x.day} 日 · NT$ ${money(x.amount)}${row&&row.adjusted?` · 本期 NT$ ${money(row.budget)}`:''} · ${status}</span></button>`;}).join('')||'<p class="muted empty-line">尚未設定</p>'}<button type="button" class="recurring-add" data-add="${g.id}">新增${g.name}項目</button></div>`;}).join('');
+}
+const recurringHints={rent:['房租','管理費','車位'],utility:['電費','水費','瓦斯','網路','手機','管理費'],subscription:['影音串流','音樂','雲端空間','軟體','健身房']};
+function editRecurring(id,group){
+ const x=(state.recurring||[]).find(y=>y.id===id),g=L.recurringGroups.find(y=>y.id===(x?.group||group)),o=state.cycles[selected]?.recurring?.[id]||{};
+ show((x?'編輯':'新增')+g.name+'項目',`<p class="hint">每月固定扣款，之後每一期都會自動帶入；到扣款日自動計入固定支出。若當月沒有該日（例如 31 日），改在當月最後一天。</p>
+ <label>名稱<input id="rname" maxlength="40" list="rnames" value="${esc(x?.name||(g.id==='rent'?'房租':''))}" placeholder="例如：${recurringHints[g.id][0]}"></label><datalist id="rnames">${recurringHints[g.id].map(n=>`<option value="${n}">`).join('')}</datalist>
+ <div class="fields">${num('每月金額','ramount',x?.amount??null)}<label>每月扣款日<input id="rday" type="number" inputmode="numeric" min="1" max="31" step="1" value="${x?.day??5}"></label></div>
+ ${x?`<h4 class="recurring-sub">只調整 ${selected} 這一期</h4>${num('本期金額（留空＝與每月金額相同）','rthis',o.amount??null)}<label class="want-toggle"><input type="checkbox" id="rskip"${o.skip?' checked':''}>本期不扣款</label><button type="button" id="rstop" class="danger-link">停止這項扣款</button>`:''}`,(c,s)=>{
+  const name=$('#rname').value.trim(),amount=read('ramount'),day=Number($('#rday').value);
+  if(!name)throw Error('請填寫名稱。');if(amount===null)throw Error('請填寫每月金額。');if(!Number.isInteger(day)||day<1||day>31)throw Error('扣款日請填 1 到 31。');
+  s.recurring??=[];s.recurringSince??=selected;if(s.recurringSince>selected)s.recurringSince=selected;
+  if(!x){s.recurring.push({id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),group:g.id,name,amount,day,since:selected});return;}
+  let tpl=s.recurring.find(y=>y.id===id);tpl.name=name;
+  if((tpl.amount!==amount||tpl.day!==day)&&tpl.since<selected){
+   // 金額或扣款日改變：舊設定保留給過去的期別，新設定從這一期開始，過去的帳不會被改寫。
+   const next={...tpl,id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),amount,day,since:selected};delete next.end;
+   tpl.end=prevKey(selected);s.recurring.push(next);if(c.recurring?.[id]){c.recurring[next.id]=c.recurring[id];delete c.recurring[id];}tpl=next;
+  }else Object.assign(tpl,{amount,day});
+  const thisAmount=read('rthis'),skip=$('#rskip').checked;c.recurring??={};
+  if(thisAmount===null&&!skip)delete c.recurring[tpl.id];else c.recurring[tpl.id]={amount:thisAmount,skip};
+  if(!Object.keys(c.recurring).length)delete c.recurring;
+ });
+ if($('#rstop'))$('#rstop').onclick=()=>{if(!confirm(`停止「${x.name}」之後，下一期起不再扣款；已扣款的期別保留。確定？`))return;
+  mutateState((s,c)=>{const tpl=s.recurring.find(y=>y.id===id),paid=L.debitDate(selected,tpl.day)<=L.iso(new Date());tpl.end=paid?selected:prevKey(selected);if(tpl.end<tpl.since)s.recurring=s.recurring.filter(y=>y.id!==id);if(c.recurring){delete c.recurring[id];if(!Object.keys(c.recurring).length)delete c.recurring;}});
+  $('#editor').close();toast('已停止這項扣款。');};
+}
+function migrateRecurring(){
+ const legacy=legacyFixed(rawCycle());if(!legacy.length)return;
+ mutateState(s=>{s.recurring??=[];s.recurringSince=selected;
+  for(const x of legacy){const group=x.parent==='subscription'||x.id==='subscription'?'subscription':x.category==='水電網路'?'utility':'rent';
+   s.recurring.push({id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),group,name:(x.name||'').slice(0,40)||L.recurringGroups.find(g=>g.id===group).name,amount:x.budget??x.actual,day:x.date?Number(x.date.slice(8)):5,since:selected});}});
+ toast('已轉成每月自動扣款，請確認每筆的扣款日。');
+}
+$('#fixed').addEventListener('click',e=>{const r=e.target.closest('[data-recurring]'),a=e.target.closest('[data-add]');if(e.target.id==='recurringMigrate')migrateRecurring();else if(r)editRecurring(r.dataset.recurring);else if(a)editRecurring(null,a.dataset.add);});
 function editFixed(id,date){if(id==='subscription')return editSubscriptions(date);const x=cycle().fixed.find(x=>x.id===id),ds=L.dates(selected);show(x.name+' · 固定支出',`<p class="hint">整期只計算一次；實際金額為累計付款。此筆明細預算不會與「固定支出」分類預算重複相加。</p><div class="fields">${num('每期金額（預算）','fb',x.budget)}${num('實際金額（累計）','fa',x.actual)}</div><label>付款日（可留空）<input type="date" id="fdate" min="${ds[0]}" max="${ds.at(-1)}" value="${date||x.date||''}"></label>${checkbox('fd',x.done)}`,c=>{const y=c.fixed.find(y=>y.id===id);Object.assign(y,readItem('f'),{date:$('#fdate').value||null});});}
-function editSettings(){const c=cycle(),s=L.stats({...c,key:selected}),b=c.budgets||{meals:s.buckets.meals.planned,other:s.buckets.other.planned,fixed:s.buckets.fixed.planned,savings:c.savingTarget};show('預算設定',`<p class="hint">${selected} 這一期，所有預算由你自行設定。留空表示未知，0 表示不配置。儲蓄與消費分開，明細金額不再重複加進分類預算。</p>${num('本期實領收入','income',c.income)}<div class="fields">${num('三餐開銷','bmeals',b.meals)}${num('其他','bother',b.other)}${num('固定支出','bfixed',b.fixed)}${num('儲蓄','bsavings',b.savings)}</div><p class="hint">配置合計＝三類支出預算＋儲蓄；超過收入仍可儲存，系統會提醒。新月份一律留空。</p>`,draft=>{draft.income=read('income');draft.budgets={meals:read('bmeals'),other:read('bother'),fixed:read('bfixed'),savings:read('bsavings')};draft.savingTarget=draft.budgets.savings;});}
+function editSettings(){const c=rawCycle(),s=L.stats({...c,key:selected}),b=c.budgets||{meals:s.buckets.meals.planned,other:s.buckets.other.planned,fixed:s.buckets.fixed.planned,savings:c.savingTarget};show('預算設定',`<p class="hint">${selected} 這一期，所有預算由你自行設定。留空表示未知，0 表示不配置。儲蓄與消費分開，明細金額不再重複加進分類預算。</p>${num('本期實領收入','income',c.income)}<div class="fields">${num('三餐開銷','bmeals',b.meals)}${num('其他','bother',b.other)}${num('固定支出','bfixed',b.fixed)}${num('儲蓄','bsavings',b.savings)}</div><p class="hint">配置合計＝三類支出預算＋儲蓄；超過收入仍可儲存，系統會提醒。新月份一律留空。</p>`,draft=>{draft.income=read('income');draft.budgets={meals:read('bmeals'),other:read('bother'),fixed:read('bfixed'),savings:read('bsavings')};draft.savingTarget=draft.budgets.savings;});}
 function subscriptionRow(x,date){const ds=L.dates(selected);return `<div class="subscription-row" data-id="${esc(x?.id||'sub-'+Date.now()+'-'+Math.random().toString(36).slice(2))}"><div class="row-top"><label>訂閱內容<input class="sub-name" maxlength="80" value="${esc(x?.name||'')}" placeholder="例如：音樂服務"></label><button type="button" class="sub-remove">移除</button></div><div class="fields">${num('每期金額（預算）','',x?.budget,'sub-budget')}${num('實際付款（累計）','',x?.actual,'sub-actual')}</div><label>付款日期<input class="sub-date" type="date" min="${ds[0]}" max="${ds.at(-1)}" value="${x?.date||date||''}"></label><label class="check"><input class="sub-done" type="checkbox" ${x?.done?'checked':''}>本期已付清</label></div>`;}
 function editSubscriptions(date){
  const sub=cycle().fixed.find(x=>x.id==='subscription');show('訂閱明細',`<p class="hint">自行新增訂閱名稱與每期金額。填「每期金額」只代表預算；付款後再填實際金額。每筆只計一次。</p><div id="subscriptions">${(sub.items||[]).map(x=>subscriptionRow(x)).join('')}</div><button type="button" id="addSubscription">新增訂閱</button>`,c=>{
@@ -864,7 +934,7 @@ $('#import').onclick=()=>$('#file').click();$('#file').onchange=async e=>{const 
  const previousBlocked=blocked;blocked=false;try{commit(candidate);}catch(err){blocked=previousBlocked;throw err;}render();toast('備份已匯入。');}catch(err){toast(err.message||'匯入失敗，原資料保持不變。');}finally{e.target.value='';}};
 window.addEventListener('storage',e=>{if(e.key===KEY){toast('另一分頁已變更資料，請重新整理後繼續。');$('#saveStatus').textContent='資料已在另一分頁變更，請重新整理';}});
 function renderDaily(){
- const key=L.cycleKey(new Date(selectedDate+'T12:00:00')),c=state.cycles[key]||L.defaults(),s=D.summary(c,selectedDate),date=new Date(selectedDate+'T12:00:00');
+ const key=L.cycleKey(new Date(selectedDate+'T12:00:00')),c=L.effective(state,key,L.iso(new Date())),s=D.summary(c,selectedDate),date=new Date(selectedDate+'T12:00:00');
  $('#dayTitle').textContent=`${date.getMonth()+1} 月 ${date.getDate()} 日`;
  $('#dayWeek').textContent=`${date.getFullYear()} 年 · 星期${'日一二三四五六'[date.getDay()]}`;
  const isToday=selectedDate===L.iso(new Date());
@@ -1182,4 +1252,4 @@ $('#googleResolve').onclick=async()=>{if(googleBusy||!googleClient)return;if(!co
 if(window.LEDGER_GOOGLE_CONFIG)prepareGoogle().catch(e=>googleText(GoogleLedger.message(e),true));else googleText('Google 登入尚未開放，目前可先使用本機記帳。');
 
 // --- service worker ---
-if(typeof navigator!=='undefined'&&navigator.serviceWorker&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=1.11.0').catch(()=>{}));
+if(typeof navigator!=='undefined'&&navigator.serviceWorker&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=1.12.0').catch(()=>{}));

@@ -93,3 +93,13 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto}.toast{bottom:max(16px,env(s
 .want-toggle{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.875rem}
 .want-toggle input{width:auto;min-height:0}
 #allocationSummary{margin:12px 0 6px}
+
+/* 固定支出：每月自動扣款 */
+.recurring-group{margin:0 0 14px}.recurring-group h4{margin:10px 0 6px;font-size:.9375rem}
+.recurring-group .fixed-card{width:100%;margin-bottom:8px}
+.fixed-card.skipped{opacity:.6}
+.recurring-add{min-height:40px;font-size:.875rem}
+.empty-line{margin:0 0 8px}
+.recurring-sub{margin:16px 0 4px;font-size:.875rem}
+.recurring-migrate{padding:10px 0 14px;border-bottom:1px dashed var(--line);margin-bottom:6px}
+.danger-link{margin-top:12px;color:var(--red);background:none;border:0;padding:0;text-decoration:underline;min-height:0}

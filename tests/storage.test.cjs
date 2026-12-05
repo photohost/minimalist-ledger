@@ -43,3 +43,28 @@ test('分析頁新區塊：節奏、預備金與極簡指標都會繪製，期�
  a.run("mutateState=(fn)=>{const n=L.clone(state);fn(n,n.cycles[selected]);state=n;};closeCycle();closeCycle()");
  assert.equal(a.run('state.savings'),30500);assert.equal(a.run("state.cycles['2026-09'].closed"),true);
 });
+
+test('固定支出：新增每月扣款後跨期自動帶入；改金額只影響之後；停止後下一期不再扣；舊資料可一鍵轉換',async()=>{
+ const a=app();
+ a.run("$('#editor').showModal=()=>{};$('#editor').close=()=>{};render=()=>{};for(const f of ['#ramount','#rthis'])$(f).dataset={};");
+ a.run(`selected='2026-11';editRecurring(null,'utility');$('#rname').value='電費';$('#ramount').value='800';$('#rday').value='20';saveEditor()`);
+ assert.equal(a.run('state.recurring.length'),1);assert.equal(a.run('state.recurringSince'),'2026-11');
+ assert.equal(a.run("L.recurringItems(state,'2027-02','2027-03-01').length"),1);
+ const id=a.run('state.recurring[0].id');
+ a.run(`selected='2027-01';editRecurring('${id}');$('#rname').value='電費';$('#rday').value='20';$('#rthis').value='';$('#ramount').value='950';saveEditor()`);
+ assert.equal(a.run("L.recurringItems(state,'2026-12','2027-01-01')[0].budget"),800);
+ assert.equal(a.run("L.recurringItems(state,'2027-01','2027-02-01')[0].budget"),950);
+ const id2=a.run("state.recurring.find(x=>!x.end).id");
+ a.run(`selected='2027-02';editRecurring('${id2}');$('#rname').value='電費';$('#rday').value='20';$('#ramount').value='950';$('#rthis').value='1200';saveEditor()`);
+ assert.equal(a.run(`state.cycles['2027-02'].recurring['${id2}'].amount`),1200);
+ a.run(`globalThis.confirm=()=>true;mutateState=(fn)=>{const n=L.clone(state);n.cycles[selected]??=L.defaults();fn(n,n.cycles[selected]);state=n;};selected='2027-03';editRecurring('${id2}');$('#rstop').onclick()`);
+ assert.equal(a.run("L.recurringItems(state,'2027-04','2027-05-01').length"),0);
+ assert.ok(a.run("L.recurringItems(state,'2027-02','2027-03-01').length")===1);
+ const b=app();
+ b.run(`selected='2026-11';const n=L.clone(state);const c=n.cycles['2026-11']=L.defaults();c.fixed[0].budget=12000;c.fixed[0].date='2026-11-06';c.fixed[1].items=[{id:'s1',name:'影音',budget:390,actual:null,done:false,date:null}];state=n;
+  mutateState=(fn)=>{const m=L.clone(state);m.cycles[selected]??=L.defaults();fn(m,m.cycles[selected]);state=m;};renderSettings()`);
+ assert.match(b.run("$('#fixed').innerHTML"),/轉成每月自動扣款/);
+ b.run('migrateRecurring()');
+ assert.equal(b.run('JSON.stringify(state.recurring.map(x=>[x.group,x.name,x.amount,x.day]))'),JSON.stringify([['rent','房租',12000,6],['subscription','影音',390,5]]));
+ assert.equal(b.run("L.stats({...L.effective(state,'2026-12','2026-12-07'),key:'2026-12'}).buckets.fixed.spent"),12390);
+});
