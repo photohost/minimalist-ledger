@@ -20,8 +20,9 @@
    const meals=round(entries.filter(x=>!x.name.startsWith('其他')).reduce((n,x)=>n+x.amount,0));
    const top=entries.slice().sort((x,y)=>y.amount-x.amount)[0];
    return {date,spent,meals,top:top?`${top.name} ${round(top.amount)}`:undefined};});
-  const dayLimit=b.dailyTotalBudget,mealLimit=b.dailyMealBudget;
-  const over=rows.filter(r=>(dayLimit!==null&&r.spent>Math.max(0,dayLimit)+0.000001)||(mealLimit!==null&&r.meals>mealLimit+0.000001))
+  const dayLimit=b.dailyTotalBudget;
+  // 超支日用當天的動態額度判斷，與每日卡片一致。
+  const over=rows.filter(r=>{const a=D.allowance(c,key,r.date,b);return (a.total!==null&&r.spent>a.total+0.000001)||(a.meal!==null&&r.meals>a.meal+0.000001);})
    .sort((x,y)=>y.spent-x.spent).slice(0,5).map(r=>({date:r.date,spent:r.spent,top:r.top}));
   const heavy=rows.filter(r=>r.spent>0).sort((x,y)=>y.spent-x.spent).slice(0,3).map(r=>({date:r.date,spent:r.spent,top:r.top}));
   const savings=c.budgets?c.budgets.savings:c.savingTarget,p=I.pace(c,key,today),m=I.minimal(c,key),e=state?I.emergency(state,key):null;
@@ -30,7 +31,7 @@
    income:c.income,
    budgets:pick({meals:s.buckets.meals.budget,other:s.buckets.other.budget,fixed:s.buckets.fixed.budget,savings}),
    spent:{meals:s.buckets.meals.spent,other:s.buckets.other.spent,fixed:s.buckets.fixed.spent,total:s.spent},
-   projectedSaving:s.projected,
+   projectedSaving:p.projectedSaving,
    remainingBudget:b.remainingTotal,
    dailyAllowance:dayLimit===null?null:round(dayLimit),
    overspentDays:over.length?over:undefined,

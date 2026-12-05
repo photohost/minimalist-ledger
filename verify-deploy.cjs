@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* 部署後自動檢查正式網站：node verify-deploy.cjs [網址]，預設 https://spending.harunoji.one
  * 檢查檔案是否存在、快取標頭、安全標頭，以及舊 Firebase 檔案是否已下架。
+ * 每次發布後執行一次也有預熱作用：新版檔案會先進 Cloudflare 快取，你第一次開網站就不用等。
  * Service Worker 是否註冊成功無法在這裡驗證，請依最後印出的提示用瀏覽器確認。 */
 'use strict';
 const {version}=require('./package.json');
@@ -24,7 +25,7 @@ async function get(path){const r=await fetch(base+path,{redirect:'manual',cache:
  const sw=await get('/sw.js?v='+version);
  check(sw.r.status===200&&sw.text.includes('self.addEventListener'),'sw.js 可下載','HTTP '+sw.r.status);
  check(/no-cache/.test(sw.r.headers.get('cache-control')||''),'sw.js 需重新驗證，才能偵測新版',sw.r.headers.get('cache-control')||'（無）');
- for(const f of ['/style.css?v='+version,'/paper.css?v='+version,'/ledger.webmanifest']){const x=await get(f);check(x.r.status===200,f.split('?')[0]+' 可下載','HTTP '+x.r.status);}
+ for(const f of ['/style.css?v='+version,'/paper.css?v='+version,'/xiaoguang.png?v='+version,'/ledger.webmanifest']){const x=await get(f);check(x.r.status===200,f.split('?')[0]+' 可下載','HTTP '+x.r.status);}
  for(const f of ['/firebase-legacy.html','/firebase-store.js'])check((await get(f)).r.status===404,f+' 已下架（404）');
  const bad=results.filter(x=>!x).length;
  console.log('\n'+(bad?bad+' 項未通過，請先處理再繼續。':'全部通過。'));

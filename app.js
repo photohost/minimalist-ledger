@@ -79,7 +79,8 @@ function syncBadge(phase=''){
 }
 function toast(s){$('#notice').textContent=s;$('#notice').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#notice').hidden=true,6000);toast.timer?.unref?.();}
 try{raw=ledgerStorage.getItem(KEY);if(raw!==null)state=L.migrate(JSON.parse(raw));}catch(e){blocked=true;$('#saveStatus').textContent='無法讀取資料：請先匯出原始資料，或匯入有效備份';}
-function cycle(){return L.effective(state,selected,L.iso(new Date()));}
+function plan(){return I.plan(state,selected,L.iso(new Date()));}
+function cycle(){return plan().cycle;}
 function rawCycle(){return state.cycles[selected]||L.defaults();}
 function commit(candidate,fromCloud=false){
  if(accountSwitching)throw Error("正在切換帳號，請稍候再記帳。");
@@ -105,12 +106,12 @@ function renderOverview(){
  $('#periodTitle').textContent=`${selected.slice(0,4)} 年 ${Number(selected.slice(5))} 月`;
  $('#periodRange').textContent=ds[0].replaceAll('-','.')+' — '+ds.at(-1).replaceAll('-','.');
  $('#calendarLegend').textContent=`本期 ${ds[0].slice(5).replace('-','/')} 至 ${ds.at(-1).slice(5).replace('-','/')} · 共 ${ds.length} 天`;
- const reserve=D.budgetStatus(c,selected);
- const cards=[['支出預算',c.budgets&&['meals','other','fixed'].every(k=>c.budgets[k]===null)?null:s.budget,'三餐＋其他＋固定支出'],['已花費',s.spent,'依實際金額累計，含固定付款'],['剩餘總預算',reserve.remainingTotal,'已預留固定支出 NT$'+money(reserve.fixedReserve)+' 與儲蓄；未知費用未預留'],['本期預計可存',s.projected,s.unknown?'預算未完整，估計可能偏高':'收入 − 預估支出'],['儲蓄預算',s.savingTarget,'獨立預留，不計入消費']];
+ const reserve=D.budgetStatus(c,selected),p=I.pace(c,selected,L.iso(new Date()));
+ const cards=[['支出預算',c.budgets&&['meals','other','fixed'].every(k=>c.budgets[k]===null)?null:s.budget,'三餐＋其他＋固定支出'],['已花費',s.spent,'依實際金額累計，含固定付款'],['剩餘總預算',reserve.remainingTotal,'已預留固定支出 NT$'+money(reserve.fixedReserve)+' 與儲蓄；未知費用未預留'],['本期預計可存',p.projectedSaving,p.projectedBasis==='actual'?'本期已結束：收入 − 實際支出':p.projectedBasis==='pace'?'收入 − 照目前步調推估的總支出':'尚無花費紀錄，暫以預算估計'],['儲蓄預算',s.savingTarget,'獨立預留，不計入消費']];
  $('#metrics').innerHTML=cards.map(([label,n,note])=>`<div class="metric"><p class="muted">${label}</p><strong class="${n<0?'negative':''}">${money(n)}</strong><small>${note}</small></div>`).join('');
  $('#goalProgress').value=state.savings??0;$('#goalProgress').setAttribute('aria-label','目前已存金額，目標二十萬元');
  $('#goalText').textContent=state.savings===null?'目前存款待設定 · 尚無實際進度':`已存 NT$${money(state.savings)} · ${(state.savings/200000*100).toFixed(1)}%`;
- $('#goalNote').textContent=state.savings===null||s.projected===null?'設定目前存款與本期收入後，可查看預計期末總額。':`預計期末存款 NT$${money(state.savings+s.projected)}（目前存款＋本期預計可存）`;
+ $('#goalNote').textContent=state.savings===null||p.projectedSaving===null?'設定目前存款與本期收入後，可查看預計期末總額。':`預計期末存款 NT$${money(state.savings+p.projectedSaving)}（目前存款＋本期預計可存）`;
  let html='';for(let n=0;n<new Date(ds[0]+'T12:00:00').getDay();n++)html+='<span class="calendar-empty" aria-hidden="true"></span>';
  for(const date of ds){const rows=L.breakdown(c,date),spent=rows.reduce((n,x)=>n+x.actual,0);const amount=spent>=10000?new Intl.NumberFormat('zh-TW',{notation:'compact',maximumFractionDigits:1}).format(spent):money(spent);html+=`<button class="calendar-day ${date===L.iso(new Date())?'today':''} ${date.slice(0,7)===selected?'':'next-month'}" data-day="${date}" aria-label="${date}，${rows.length?'花費 '+money(spent)+' 元':'尚無紀錄'}"><span>${Number(date.slice(8))}</span><small>${rows.length?esc(amount):'—'}</small></button>`;}$('#calendar').innerHTML=html;
 }
@@ -120,6 +121,7 @@ function renderSettings(){
  $('#settingsMonth').value=selected;
  renderFixed(c);
  $('#budgetSummary').textContent=c.budgets?`支出預算 NT$${money(s.budget)} · 儲蓄 NT$${money(s.savingTarget)} · ${s.unknown?'尚有預算未設定':'配置合計 NT$'+money(s.allocation)}`:'目前沿用舊明細預算，請設定四類預算。';
+ { const P=plan(),names={meals:'三餐',other:'其他',fixed:'固定',savings:'儲蓄'},extra=[];if(P.autoIncome)extra.push(`收入沿用 ${P.autoIncome}`);if(P.autoBudgets.length)extra.push(P.autoBudgets.map(k=>names[k]).join('、')+`依${P.dyn.dynamic?'動態':''}比例自動計算`);if(extra.length)$('#budgetSummary').textContent+=' · '+extra.join(' · '); }
  $('#budgetSummary').classList.toggle('negative',c.income!==null&&s.allocation>c.income);
  if(c.income!==null&&s.allocation>c.income)$('#budgetSummary').textContent+=' · 配置超過收入 NT$'+money(s.allocation-c.income);
  $('#allocationSummary').textContent=state.allocation?`分配比例：儲蓄 ${state.allocation.savings}% · 固定 ${state.allocation.fixed}% · 三餐 ${state.allocation.meals}% · 其他 ${state.allocation.other}% · 預備金目標 ${state.emergencyMonths??6} 個月`:'尚未設定分配比例：可先決定儲蓄比例，再依比例填入預算。';
@@ -157,8 +159,8 @@ function renderPlan(){
   card('平均每日花費',nt(p.avgDaily),`三餐＋其他，${p.elapsed} 天平均；未記帳的日子算 0 元`),
   card(p.finished?'本期儲蓄率':'預估儲蓄率',pctText(p.savingRate),p.targetRate===null?'設定收入與儲蓄預算後比較':`目標 ${pctText(p.targetRate)}`,p.savingRate!==null&&p.targetRate!==null&&p.savingRate<p.targetRate)
  ].join('');
- const basis=e.basis==='history'?`近 ${e.cycles} 期三餐＋固定支出平均`:e.basis==='budget'?'暫用本期三餐＋固定預算':'記滿半期的帳後自動計算';
- const dyn=I.dynamicAllocation(state,selected),pct=dyn.pct,base=state.allocation;
+ const basis=e.basis==='history'?`近 ${e.cycles} 期三餐＋固定支出平均`:e.basis==='budget'?'暫用本期三餐＋固定預算':'有記帳的期別結束後自動計算';
+ const dyn=plan().dyn,pct=dyn.pct,base=state.allocation;
  $('#savingBox').innerHTML=[
   card('最低生活成本（每期）',nt(e.value),basis),
   card('緊急預備金',e.months===null?'—':e.months.toFixed(1)+' 個月',e.goal===null?'需要最低生活成本與目前存款':`目標 ${e.target} 個月 · ${nt(e.goal)}${e.months!==null&&e.months<e.target?`，還差 ${nt(Math.max(0,e.goal-state.savings))}`:'，已達成'}`,e.months!==null&&e.months<e.target),
@@ -166,9 +168,8 @@ function renderPlan(){
  ].join('');
  $('#savingActions').innerHTML=(c.closed?'<p class="muted">本期結餘已轉入目前存款。</p>':p.leftover>0?`<button type="button" id="closeCycle">把本期結餘 ${nt(p.leftover)} 加入目前存款</button>`:'')
   +(dyn.dynamic&&dyn.basis?`<p class="muted">動態調整依據 ${dyn.basis} 這一期：${dyn.notes.map(esc).join('；')}。</p>`:dyn.dynamic?'<p class="muted">動態分配從 2026-12 起：上一期要有收入與四類預算，才會依儲蓄進度與預算消耗調整。</p>':'')
-  +(pct&&c.income!==null?`<button type="button" id="applyAllocation">依${dyn.dynamic?'動態':''}比例填入本期預算</button>`:'');
+;
  if($('#closeCycle'))$('#closeCycle').onclick=closeCycle;
- if($('#applyAllocation'))$('#applyAllocation').onclick=()=>mutateState((s,cc)=>{const d=I.dynamicAllocation(s,selected);cc.budgets=I.allocate(cc.income,d.pct);cc.savingTarget=cc.budgets.savings;});
  $('#minimalBox').innerHTML=[
   card('「想要」佔其他',pctText(m.wantShare),m.otherSpent?`想要 ${nt(m.want)} / 其他 ${nt(m.otherSpent)}；記「其他」時可勾選`:'尚無「其他」花費'),
   card('零支出日',p.noSpendDays+' 天',`最長連續 ${p.longestNoSpend} 天`),
@@ -187,26 +188,27 @@ $('#wishAdd').onclick=()=>show('加入冷靜清單',`<label>想買的東西<inpu
  s.wishlist=[...(s.wishlist||[]),{id:'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,price,addedAt:Date.now(),status:'waiting'}];
  if(s.wishlist.length>100)s.wishlist=s.wishlist.filter(x=>x.status==='waiting').concat(s.wishlist.filter(x=>x.status!=='waiting').slice(-(100-s.wishlist.filter(x=>x.status==='waiting').length)));});
 function editAllocation(){const p=state.allocation||{fixed:35,meals:25,other:15,savings:25},field=(label,id,v,max)=>`<label>${label}<input type="number" inputmode="numeric" id="${id}" min="1" max="${max}" step="1" value="${v}"></label>`;
- show('比例分配與預備金目標',`<p class="hint">先決定要存多少，剩下的才分給生活。比例由你決定，以下預設只是起點，不是理財建議。</p><div class="fields">${field('儲蓄 %','ps',p.savings,100)}${field('固定支出 %','pf',p.fixed,100)}${field('三餐 %','pm',p.meals,100)}${field('其他 %','po',p.other,100)}</div>${field('緊急預備金目標（幾個月的最低生活成本）','pe',state.emergencyMonths??6,36)}<label class="want-toggle"><input type="checkbox" id="pdyn"${I.dynamicSetting(state).enabled?' checked':''}>每期依儲蓄進度與預算消耗動態調整比例（從 ${I.dynamicSetting(state).since} 起，每期最多挪 3%）</label><label class="want-toggle"><input type="checkbox" id="papply"${cycle().income!==null?' checked':''}>儲存後依比例填入 ${selected} 這一期的四類預算（需已填收入）</label>`,(c,s)=>{
+ show('比例分配與預備金目標',`<p class="hint">先決定要存多少，剩下的才分給生活。比例由你決定，以下預設只是起點，不是理財建議。從 2026-12 起，四類預算沒填的就依這組比例自動計算；已設定每月扣款時，固定支出用扣款合計，其餘三類依比例分配剩下的錢。</p><div class="fields">${field('儲蓄 %','ps',p.savings,100)}${field('固定支出 %（有每月扣款時改用實際扣款合計）','pf',p.fixed,100)}${field('三餐 %','pm',p.meals,100)}${field('其他 %','po',p.other,100)}</div>${field('緊急預備金目標（幾個月的最低生活成本）','pe',state.emergencyMonths??6,36)}<label class="want-toggle"><input type="checkbox" id="pdyn"${I.dynamicSetting(state).enabled?' checked':''}>每期依儲蓄進度與預算消耗動態調整比例（從 ${I.dynamicSetting(state).since} 起，每期最多挪 3%）</label>`,(c,s)=>{
   const n=id=>{const v=Number($('#'+id).value);if(!Number.isInteger(v)||v<0)throw Error('比例請填 0 以上的整數。');return v;};
   const pct={savings:n('ps'),fixed:n('pf'),meals:n('pm'),other:n('po')},sum=pct.savings+pct.fixed+pct.meals+pct.other,months=Number($('#pe').value);
   if(sum>100)throw Error(`比例合計 ${sum}%，不能超過 100%。`);if(!Number.isInteger(months)||months<1||months>36)throw Error('預備金目標請填 1 到 36 個月。');
   s.allocation=pct;s.emergencyMonths=months;s.dynamic={enabled:$('#pdyn').checked,since:I.dynamicSetting(state).since};
-  if($('#papply').checked){if(c.income===null)throw Error('請先在「設定四類預算與收入」填入本期收入。');c.budgets=I.allocate(c.income,I.dynamicAllocation(s,selected).pct);c.savingTarget=c.budgets.savings;}
  });}
 $('#allocationEdit').onclick=editAllocation;
+// 頭像跟著主程式的版本號走，才能長期快取；發新版自動換新網址。
+const AVATAR='xiaoguang.png'+((document.querySelector('script[src*="app.bundle.js"]')?.src||'').match(/[?&]v=[\d.]+/)?.[0].replace('&','?')||'');
 // 小光點評：只送彙總（金額、日期、分類），結果只存在這個瀏覽器。
 let aiBusy=false,aiError='';
 const aiCacheKey=()=>KEY+'-xiaoguang';
 function aiSaved(){try{return JSON.parse(localStorage.getItem(aiCacheKey())||'{}');}catch{return {};}}
 function aiSave(cycleKey,entry){try{const all=aiSaved();all[cycleKey]=entry;const keys=Object.keys(all).sort().slice(-6);localStorage.setItem(aiCacheKey(),JSON.stringify(Object.fromEntries(keys.map(k=>[k,all[k]]))));}catch{}}
-const botBubble=text=>`<div class="chat-row bot"><img class="chat-avatar" src="xiaoguang.png" alt="" width="44" height="44"><div class="chat-body"><span class="chat-name">小光</span><p class="chat-bubble">${esc(text)}</p></div></div>`;
+const botBubble=text=>`<div class="chat-row bot"><img class="chat-avatar" src="${AVATAR}" alt="" width="44" height="44"><div class="chat-body"><span class="chat-name">小光</span><p class="chat-bubble">${esc(text)}</p></div></div>`;
 const meBubble=text=>`<div class="chat-row me"><p class="chat-bubble">${esc(text)}</p></div>`;
 function renderAi(){
  const box=$('#aiThread');if(!box)return;
  const summary=AI.buildSummary(cycle(),selected,L.iso(new Date()),state),print=AI.fingerprint(summary),saved=aiSaved()[selected],ask=$('#aiAsk');
  let html;
- if(aiBusy)html=meBubble('幫我點評這期開銷')+'<div class="chat-row bot"><img class="chat-avatar" src="xiaoguang.png" alt="" width="44" height="44"><div class="chat-body"><span class="chat-name">小光</span><p class="chat-bubble typing" aria-label="小光正在看帳"><i></i><i></i><i></i></p></div></div>';
+ if(aiBusy)html=meBubble('幫我點評這期開銷')+'<div class="chat-row bot"><img class="chat-avatar" src="${AVATAR}" alt="" width="44" height="44"><div class="chat-body"><span class="chat-name">小光</span><p class="chat-bubble typing" aria-label="小光正在看帳"><i></i><i></i><i></i></p></div></div>';
  else if(!AI.hasData(summary))html=botBubble('這期還沒有花費可以點評。先記幾筆，我再來挑毛病。');
  else if(aiError)html=meBubble('幫我點評這期開銷')+botBubble(aiError);
  else if(saved)html=meBubble('幫我點評這期開銷')+botBubble(saved.reply)+(saved.print===print?'':'<p class="chat-stale">帳目已更新，這是更新前的點評。</p>');
@@ -227,11 +229,11 @@ async function askAi(){
 }
 $('#aiAsk').onclick=askAi;
 function show(title,body,onSave){if(accountSwitching){toast("正在切換帳號，請稍候。");return;}editingCycle=selected;$('#editTitle').textContent=title;$('#editBody').innerHTML=body;$('#editError').textContent='';editing=onSave;$('#editor').showModal();}
-function num(label,id,value,fieldClass=''){
+function num(label,id,value,fieldClass='',hint=''){
  const legacy=value!=null&&!Number.isInteger(value);
  const cents=legacy?Math.round(value*100):0;
  const keys=[['＋','加'],['－','減'],['×','乘'],['÷','除'],['＝','計算結果']];
- return `<div class="amount-field"><label>${label}<input ${id?'id="'+id+'"':''} class="amount-input ${fieldClass}" type="text" inputmode="numeric" autocomplete="off" maxlength="80" value="${legacy?'':value??''}" ${legacy?'data-original="'+value+'"':''} placeholder="${legacy?'原有 '+Math.floor(cents/100)+' 元 '+cents%100+' 分':'未知，留空'}"></label>
+ return `<div class="amount-field"><label>${label}<input ${id?'id="'+id+'"':''} class="amount-input ${fieldClass}" type="text" inputmode="numeric" autocomplete="off" maxlength="80" value="${legacy?'':value??''}" ${legacy?'data-original="'+value+'"':''} placeholder="${legacy?'原有 '+Math.floor(cents/100)+' 元 '+cents%100+' 分':esc(hint||'未知，留空')}"></label>
  ${legacy?'<button type="button" class="clear-original">清除原金額</button>':''}
  <div class="amount-keys" role="group" aria-label="${label}運算">${keys.map(([key,name])=>`<button type="button" data-op="${key}" aria-label="${name}">${key}</button>`).join('')}</div></div>`;
 }
@@ -359,7 +361,13 @@ function migrateRecurring(){
 }
 $('#fixed').addEventListener('click',e=>{const r=e.target.closest('[data-recurring]'),a=e.target.closest('[data-add]');if(e.target.id==='recurringMigrate')migrateRecurring();else if(r)editRecurring(r.dataset.recurring);else if(a)editRecurring(null,a.dataset.add);});
 function editFixed(id,date){if(id==='subscription')return editSubscriptions(date);const x=cycle().fixed.find(x=>x.id===id),ds=L.dates(selected);show(x.name+' · 固定支出',`<p class="hint">整期只計算一次；實際金額為累計付款。此筆明細預算不會與「固定支出」分類預算重複相加。</p><div class="fields">${num('每期金額（預算）','fb',x.budget)}${num('實際金額（累計）','fa',x.actual)}</div><label>付款日（可留空）<input type="date" id="fdate" min="${ds[0]}" max="${ds.at(-1)}" value="${date||x.date||''}"></label>${checkbox('fd',x.done)}`,c=>{const y=c.fixed.find(y=>y.id===id);Object.assign(y,readItem('f'),{date:$('#fdate').value||null});});}
-function editSettings(){const c=rawCycle(),s=L.stats({...c,key:selected}),b=c.budgets||{meals:s.buckets.meals.planned,other:s.buckets.other.planned,fixed:s.buckets.fixed.planned,savings:c.savingTarget};show('預算設定',`<p class="hint">${selected} 這一期，所有預算由你自行設定。留空表示未知，0 表示不配置。儲蓄與消費分開，明細金額不再重複加進分類預算。</p>${num('本期實領收入','income',c.income)}<div class="fields">${num('三餐開銷','bmeals',b.meals)}${num('其他','bother',b.other)}${num('固定支出','bfixed',b.fixed)}${num('儲蓄','bsavings',b.savings)}</div><p class="hint">配置合計＝三類支出預算＋儲蓄；超過收入仍可儲存，系統會提醒。新月份一律留空。</p>`,draft=>{draft.income=read('income');draft.budgets={meals:read('bmeals'),other:read('bother'),fixed:read('bfixed'),savings:read('bsavings')};draft.savingTarget=draft.budgets.savings;});}
+function editSettings(){const c=rawCycle(),P=plan(),auto=P.cycle,own=c.budgets||{meals:null,other:null,fixed:null,savings:c.savingTarget??null},on=selected>=I.dynamicSetting(state).since,pct=P.dyn.pct;
+ const hint=k=>P.autoBudgets.includes(k)?`留空＝自動 ${money(auto.budgets[k])}`:k==='fixed'&&P.fixed!==null?`留空＝每月扣款合計 ${money(P.fixed)}`:'未知，留空';
+ const pctLine=pct?`目前${P.dyn.dynamic?'動態':''}比例：儲蓄 ${pct.savings}% · 三餐 ${pct.meals}% · 其他 ${pct.other}%${P.fixed!==null?' · 固定支出用每月扣款合計':` · 固定 ${pct.fixed}%`}`:'尚未設定分配比例';
+ show('預算與分配',`<p class="hint">${selected} 這一期。${on?'收入留空會沿用上一期；四類預算留空，會依比例自動計算；有填的就照你填的。0 代表刻意不配置。':'留空表示未知，0 表示不配置。'}</p>${num('本期實領收入','income',c.income,'',P.autoIncome?`留空＝沿用 ${P.autoIncome} 的 ${money(auto.income)}`:'未知，留空')}<div class="fields">${num('三餐開銷','bmeals',own.meals,'',hint('meals'))}${num('其他','bother',own.other,'',hint('other'))}${num('固定支出','bfixed',own.fixed,'',hint('fixed'))}${num('儲蓄','bsavings',own.savings,'',hint('savings'))}</div><p class="hint">${esc(pctLine)}</p><div class="dialog-actions-inline"><button type="button" id="fillAllocation"${pct?'':' disabled'}>依比例填入上面欄位</button><button type="button" id="openAllocation">調整分配比例</button></div><p class="hint">配置合計＝三類支出預算＋儲蓄；超過收入仍可儲存，系統會提醒。</p>`,draft=>{draft.income=read('income');draft.budgets={meals:read('bmeals'),other:read('bother'),fixed:read('bfixed'),savings:read('bsavings')};draft.savingTarget=draft.budgets.savings;});
+ $('#fillAllocation').onclick=()=>{let income;try{income=read('income');}catch{income=null;}income??=auto.income;if(!(income>0)){toast('請先填本期收入。');return;}const a=I.allocate(income,pct,P.fixed);for(const [id,k] of [['bmeals','meals'],['bother','other'],['bsavings','savings']])$('#'+id).value=a[k];if(P.fixed===null)$('#bfixed').value=a.fixed;};
+ $('#openAllocation').onclick=()=>{$('#editor').close();editAllocation();};
+}
 function subscriptionRow(x,date){const ds=L.dates(selected);return `<div class="subscription-row" data-id="${esc(x?.id||'sub-'+Date.now()+'-'+Math.random().toString(36).slice(2))}"><div class="row-top"><label>訂閱內容<input class="sub-name" maxlength="80" value="${esc(x?.name||'')}" placeholder="例如：音樂服務"></label><button type="button" class="sub-remove">移除</button></div><div class="fields">${num('每期金額（預算）','',x?.budget,'sub-budget')}${num('實際付款（累計）','',x?.actual,'sub-actual')}</div><label>付款日期<input class="sub-date" type="date" min="${ds[0]}" max="${ds.at(-1)}" value="${x?.date||date||''}"></label><label class="check"><input class="sub-done" type="checkbox" ${x?.done?'checked':''}>本期已付清</label></div>`;}
 function editSubscriptions(date){
  const sub=cycle().fixed.find(x=>x.id==='subscription');show('訂閱明細',`<p class="hint">自行新增訂閱名稱與每期金額。填「每期金額」只代表預算；付款後再填實際金額。每筆只計一次。</p><div id="subscriptions">${(sub.items||[]).map(x=>subscriptionRow(x)).join('')}</div><button type="button" id="addSubscription">新增訂閱</button>`,c=>{
@@ -382,7 +390,7 @@ $('#import').onclick=()=>$('#file').click();$('#file').onchange=async e=>{const 
  const previousBlocked=blocked;blocked=false;try{commit(candidate);}catch(err){blocked=previousBlocked;throw err;}render();toast('備份已匯入。');}catch(err){toast(err.message||'匯入失敗，原資料保持不變。');}finally{e.target.value='';}};
 window.addEventListener('storage',e=>{if(e.key===KEY){toast('另一分頁已變更資料，請重新整理後繼續。');$('#saveStatus').textContent='資料已在另一分頁變更，請重新整理';}});
 function renderDaily(){
- const key=L.cycleKey(new Date(selectedDate+'T12:00:00')),c=L.effective(state,key,L.iso(new Date())),s=D.summary(c,selectedDate),date=new Date(selectedDate+'T12:00:00');
+ const key=L.cycleKey(new Date(selectedDate+'T12:00:00')),c=I.plan(state,key,L.iso(new Date())).cycle,s=D.summary(c,selectedDate),date=new Date(selectedDate+'T12:00:00');
  $('#dayTitle').textContent=`${date.getMonth()+1} 月 ${date.getDate()} 日`;
  $('#dayWeek').textContent=`${date.getFullYear()} 年 · 星期${'日一二三四五六'[date.getDay()]}`;
  const isToday=selectedDate===L.iso(new Date());
@@ -394,7 +402,7 @@ function renderDaily(){
  $('#dayRemainingMeals').textContent='本期剩餘三餐預算 NT$ '+money(s.remainingMeals);
  $('#dayRemainingTotal').textContent='本期剩餘總預算 NT$ '+money(s.remainingTotal);
  $('#dayRemainingMeals').classList.toggle('negative',s.remainingMeals<0);$('#dayRemainingTotal').classList.toggle('negative',s.remainingTotal<0);
- $('#dayBudgetNote').textContent=`每日均分 ${s.days} 天 · 三餐 ${money(s.dailyMealBudget)} / 總額 ${money(s.dailyTotalBudget)}`;
+ $('#dayBudgetNote').textContent=s.dailyTotalBudget===null&&s.dailyMealBudget===null?'設定預算後顯示當日額度':`當日額度（剩餘預算 ÷ 剩 ${s.daysLeft} 天）· 三餐 ${money(s.dailyMealBudget)} / 總額 ${money(s.dailyTotalBudget)}`;
  $('#dayBudget').classList.toggle('negative',s.ratio!==null&&s.ratio>100);
  $('#dayPrev').disabled=selectedDate<='1900-01-01';$('#dayNext').disabled=selectedDate>='2200-12-31';
 }
