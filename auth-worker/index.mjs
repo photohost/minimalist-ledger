@@ -163,7 +163,7 @@ async function serveLedger(request,url,env){
   const file=url.pathname.slice(1);
   if(!publicFiles.has(file))return new Response('Not found',{status:404});
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405});
-  const upstream=new URL('https://blog.harunoji.one/minimalist-ledger/'+file);
+  const upstream=new URL('https://photohost.github.io/minimalist-ledger/'+file);
   const version=url.searchParams.get('v');
   if(version&&/^[\w.-]{1,64}$/.test(version))upstream.searchParams.set('v',version);
   // Only public assets are requested upstream. Cookies and request headers stay on this origin.
